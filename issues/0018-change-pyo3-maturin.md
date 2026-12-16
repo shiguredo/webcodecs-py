@@ -86,9 +86,24 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
   - 0008 の時点で失敗していた原因のうち、`third_party/NvCodec/` / `src/bindings/` / `.clang-format` は本 issue で削除する
   - 残る `.vscode/settings.json` / `.markdownlint.jsonc` / `VERSION` の末尾改行は本 issue で直す。`VERSION` が maturin への移行で不要になる場合は削除する
 
+### 0009 から引き継ぐ作業
+
+- 0009 で変わった AudioEncoder / AudioDecoder の振る舞いを、以下の種別で `CHANGES.md` の `## develop` に記載する
+  - VideoEncoder / VideoDecoder も同じ実行基盤を使うが、C++ の現状が音声と異なる (エラー時に error のコールバックを呼んで処理を続ける、VideoDecoder は closed のときの reset がすでにエラーになるなど) ため、動画の変化は 0011 で整理してこの節に追記する
+  - `[CHANGE]` close / reset で保留中の encode / decode を破棄し、output を出さない。AudioDecoder の close は flush しない
+  - `[CHANGE]` closed のときの close / reset が InvalidStateError になる。現行は close が何もせずに戻り、reset は state を unconfigured に戻す
+  - `[CHANGE]` dequeue のコールバックは、ワーカースレッドがタスクを取り出すたびに 1 回と、reset / close / エラーで空でないキューを破棄したときに 1 回呼ばれる。現行は encode / decode のたびに呼び出し元のスレッドで 1 回と、出力したパケットごとにワーカースレッドで 1 回呼ばれる
+  - `[FIX]` encode / decode の失敗で error のコールバックが呼ばれ、state が closed になる。現行は例外がワーカースレッドの外へ出てプロセスが終了する
+  - `[FIX]` output のコールバックの中から close / reset を呼べる。現行は AudioEncoder の close と、AudioEncoder / AudioDecoder の reset が `Resource deadlock avoided` の例外になり、AudioDecoder の close は戻らない
+  - `[FIX]` output のコールバックの中から呼んだ flush は、すぐ InvalidStateError を返す。現行は自分自身の完了を待ち続けて戻らない
+  - `[FIX]` Opus: 1 回の encode で多くのパケットを出すときの timestamp の桁あふれを直す。パケットの先頭位置が 4295 サンプル以上になると起きる (48kHz では 6 パケット目、8kHz では 28 パケット目から)
+  - `[FIX]` Opus: EncodedAudioChunk の duration が 0 から 20000 マイクロ秒になる
+- PyO3 層の Drop では、GIL を解放してからコアクレートの型を Drop する。ワーカースレッドがコールバックで GIL を待っている間に、GIL を保持したまま join してデッドロックしないようにするため (0004 のデストラクタ経路)
+- 0004 のデストラクタ経路 (エンコーダーやデコーダーへの最後の参照を、コールバックの実行中に GIL を保持したスレッドから手放す) のデッドロックが起きないことを確認する Python テストを追加する
+
 ### 既存の issue
 
-- 0004 / 0006 / 0007 は C++ のワーカースレッド実装の不具合で、C++ 実装の削除によってなくなる。0009 の設計で同じ問題を防いでいることを、既存の tests/test_*_close_reset_deadlock.py が通ることで確認したうえで closed にする
+- 0004 / 0006 / 0007 は C++ のワーカースレッド実装の不具合で、C++ 実装の削除によってなくなる。0009 の設計で同じ問題を防いでいることを、既存の tests/test_*_close_reset_deadlock.py と「0009 から引き継ぐ作業」で追加するデストラクタ経路のテストが通ることで確認したうえで closed にする
 - 0005 (VideoDecoder の reset 後の state) は 0009 / 0011 の実装で仕様どおりになるので、Python のテストで確認したうえで closed にする
 
 ## 完了条件
@@ -100,4 +115,5 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 - リポジトリに C++ のソース、CMake、nanobind の設定が残っていない
 - AGENTS.md、THIRD_PARTY_LICENSES.md、docs/PYTHON_INTERFACE.md、CHANGES.md を更新している
 - 「0008 から引き継ぐ作業」がすべて済んでおり、tombi を含む `prek run --all-files` が通る
+- 「0009 から引き継ぐ作業」がすべて済んでいる
 - 0004 / 0005 / 0006 / 0007 を closed にしている
