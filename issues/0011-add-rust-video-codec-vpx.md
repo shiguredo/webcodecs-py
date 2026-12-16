@@ -68,6 +68,8 @@ Windows (MSVC) への対応は 2026.2.0-canary.3 からなので、それ以降�
 
 - 着手前に、上記の機能追加と修正を libvpx-rs で行い、安定版としてリリースしておく
 - VideoEncoder / VideoDecoder は 0009 の実行基盤を使う
+  - 0009 の実行基盤に移ることで、VideoEncoder / VideoDecoder の振る舞いも現行の C++ から変わる。現行の C++ は音声と異なり、encode / decode の失敗で error のコールバックを呼んで処理を続け、VideoDecoder は closed のときの reset をすでにエラーにしている
+  - 変わる振る舞いを現行の C++ (`src/bindings/video_encoder.cpp` / `video_decoder.cpp`) と比べて整理し、`[CHANGE]` / `[FIX]` の種別を付けて 0018 の「0009 から引き継ぐ作業」に追記する
 - 解像度が異なるフレームの変換とスケーリングは 0008 で実装したものを使う
 - temporalLayerId は現行と同じく webcodecs-py 側で周期から計算し、フレームごとのレイヤ指定だけを shiguredo_libvpx に渡す
 - flush では、lag_in_frames が 0 でない場合も含めて、エンコーダー内に残ったフレームをすべて出力する
@@ -83,4 +85,5 @@ Windows (MSVC) への対応は 2026.2.0-canary.3 からなので、それ以降�
   - VP9 の Profile 0 から 3 の configure
   - configure と異なる解像度のフレームを encode したときのスケーリング
   - flush で全フレームが出力されること
+- 0009 の実行基盤に移ることで変わる VideoEncoder / VideoDecoder の振る舞いを、0018 の「0009 から引き継ぐ作業」に種別付きで追記している
 - 既存の Python テストが引き続きすべて通る
