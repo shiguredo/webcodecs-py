@@ -69,6 +69,23 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 - docs/PYTHON_INTERFACE.md の API の変更点を更新する
 - `CHANGES.md` の `## develop` に `[CHANGE]` として記載する。Windows で VP8 / VP9 と 3.14t が使えるようになることと、Linux arm64 で Intel VPL が使えなくなること (0016) も記載する
 
+### 0008 から引き継ぐ作業
+
+- VideoFrame の `metadata` を PyO3 層で保持し、`clone` などで作る新しいフレームへ引き継ぐ。コアクレートは任意の Python オブジェクトを持たないため。C++ は `clone` / `convert_format` / `create_encoder_copy` で引き継いでいる
+- 0008 で C++ の振る舞いを移さずに直した 5 点を、`CHANGES.md` の `## develop` に `[FIX]` として記載する。特に RGB / BGR は、入れ替わりを利用者側で補正していた場合に結果が変わる
+  - RGB と BGR の R と B の入れ替わり
+  - 奇数解像度の色差プレーン
+  - visible_rect を指定したフレーム: プレーンのオフセット、rect を省略した `copy_to` / `allocation_size` が WebCodecs 仕様どおり visible_rect を対象にすること、エンコーダーの入力で visible_rect を切り出すこと
+  - format 指定時の `copy_to` の rect / layout
+  - codec 文字列の数値の桁あふれ
+- `tests/test_video_frame.py` の `test_video_frame_allocation_size_with_coded_dimensions` の期待値を、WebCodecs 仕様どおり visible_rect 基準に直す。現在は options なしの `allocation_size()` に coded サイズを期待しているが、仕様の「Parse VideoFrameCopyToOptions」は rect を省略したときの領域を visibleRect とする
+- tombi の lint / format を `prek.toml` に追加する。`Cargo.lock` と `uv.lock` は対象外にする
+  - 0008 では、`pyproject.toml` の `[[tool.dynamic-metadata]]` が tombi の lint で失敗するため追加を見送っている。maturin への移行でこの設定がなくなった後に追加する
+  - 0009〜0016 で追加した `Cargo.toml` や `rust-toolchain.toml` も含めて既存の TOML 全体を tombi で検査するため、`prek run --all-files` で確認する
+- `prek run --all-files` を通す
+  - 0008 の時点で失敗していた原因のうち、`third_party/NvCodec/` / `src/bindings/` / `.clang-format` は本 issue で削除する
+  - 残る `.vscode/settings.json` / `.markdownlint.jsonc` / `VERSION` の末尾改行は本 issue で直す。`VERSION` が maturin への移行で不要になる場合は削除する
+
 ### 既存の issue
 
 - 0004 / 0006 / 0007 は C++ のワーカースレッド実装の不具合で、C++ 実装の削除によってなくなる。0009 の設計で同じ問題を防いでいることを、既存の tests/test_*_close_reset_deadlock.py が通ることで確認したうえで closed にする
@@ -82,4 +99,5 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 - `.github/workflows/wheel.yml` で全プラットフォームの wheel がビルドできる
 - リポジトリに C++ のソース、CMake、nanobind の設定が残っていない
 - AGENTS.md、THIRD_PARTY_LICENSES.md、docs/PYTHON_INTERFACE.md、CHANGES.md を更新している
+- 「0008 から引き継ぐ作業」がすべて済んでおり、tombi を含む `prek run --all-files` が通る
 - 0004 / 0005 / 0006 / 0007 を closed にしている
