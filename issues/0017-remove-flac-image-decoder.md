@@ -5,7 +5,7 @@
 - Completed: {YYYY-MM-DD}
 - Model: Opus 5.5
 - Branch: feature/remove-flac-image-decoder
-- Polished: {YYYY-MM-DD}
+- Polished: 2026-12-17
 
 ## 目的
 
@@ -26,26 +26,41 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) では、ネイ�
 - `CMakeLists.txt` の libflac のビルドとリンク (`FLAC__NO_DLL` を含む)、`deps.json` の `libflac`
 - `src/webcodecs/__init__.py` の `FlacEncoderConfig` と `AudioEncoderConfig` の `flac` フィールド
 - tests/test_flac.py
-- README.md のコーデック一覧、docs/PYTHON_INTERFACE.md、docs/IDL.md、THIRD_PARTY_LICENSES.md の libflac
+- README.md の「特徴」と「コーデック」、docs/PYTHON_INTERFACE.md の `FlacEncoderConfig` とコーデックの表、docs/IDL.md の `## FLAC WebCodecs Registration` の節、THIRD_PARTY_LICENSES.md の libflac
 
 ### ImageDecoder
 
 - `src/bindings/image_decoder.cpp` / `image_decoder.h` (`ImageDecoder` / `ImageTrack` / `ImageTrackList`)
 - `src/bindings/webcodecs_ext.cpp` の `init_image_decoder`
 - `CMakeLists.txt` の `WEBCODECS_SOURCES` の `image_decoder.cpp` と、ImageDecoder だけが使う `-framework ImageIO` / `-framework CoreGraphics`
-- `src/webcodecs/__init__.py` の `ImageDecoder` の再エクスポートと `ImageDecoderInit` / `ImageDecodeOptions` / `ImageDecodeResult`
+- `src/webcodecs/__init__.py` の `ImageDecoder` / `ImageTrack` / `ImageTrackList` の再エクスポートと `ImageDecoderInit` / `ImageDecodeOptions` / `ImageDecodeResult`、`__all__` のそれぞれ
 - tests/test_image_decoder.py
-- README.md、docs/PYTHON_INTERFACE.md、docs/IDL.md の ImageDecoder の記載
+- `pyproject.toml` の `[dependency-groups]` の `test` にある `pillow`。tests/test_image_decoder.py だけが使っている (`from PIL import Image`)
+- README.md の「特徴」の ImageDecoder の行、docs/PYTHON_INTERFACE.md の `ImageDecoderInit` / `ImageDecodeOptions` / `ImageDecodeResult` / `ImageDecoder` / `ImageTrackList` / `ImageTrack` の節と使用例
+- docs/IDL.md は W3C WebCodecs 仕様の IDL の写しで、`## WebCodecs` の節に `interface ImageDecoder` などを含む。実装していない `constructor(CanvasImageSource image, ...)` もそのまま含めている
+- 現行の ImageDecoder は macOS 以外でもクラスとして公開されており、コンストラクタが `ImageDecoder is only supported on macOS` の RuntimeError を投げる
 
 ## 設計方針
 
-- 上記をすべて削除する。FLAC や ImageDecoder を指定した場合は、ほかの非対応コーデックと同じく `is_config_supported` が supported を false にし、configure がエラーになる
-- `CHANGES.md` の `## develop` に `[CHANGE]` として FLAC の削除と ImageDecoder の削除を記載する
+- 「現状」に挙げたものを削除する。ただし docs/IDL.md の `## WebCodecs` の節は仕様の写しなので、ImageDecoder の IDL も含めてそのまま残す
+- 削除後の振る舞い
+  - FLAC: codec に `"flac"` を指定すると、ほかの非対応コーデックと同じく `AudioEncoder` / `AudioDecoder` の `is_config_supported` が supported を false にし、configure が `Unsupported codec` の RuntimeError になる (`AudioEncoder::configure` / `AudioDecoder::configure` の else 節)
+  - ImageDecoder: `ImageDecoder` / `ImageTrack` / `ImageTrackList` / `ImageDecoderInit` / `ImageDecodeOptions` / `ImageDecodeResult` を `webcodecs` から削除するため、全プラットフォームで import がエラーになる。代わりのスタブは置かない
+- `pillow` を `pyproject.toml` から削除し、`uv lock` で `uv.lock` を更新する
+- ドキュメント
+  - README.md の「特徴」と「コーデック」から FLAC と ImageDecoder を削除する。THIRD_PARTY_LICENSES.md から libflac を削除する
+  - docs/PYTHON_INTERFACE.md の FLAC と ImageDecoder の記載を削除する。そのうえで「## 未実装の機能」に「### 未実装のクラス」を設けて `ImageDecoder` / `ImageTrackList` / `ImageTrack` を載せ、「### 未実装の辞書型」の表に `ImageDecoderInit` / `ImageDecodeOptions` / `ImageDecodeResult` を加える。理由は、shiguredo 配下に macOS の Image I/O を扱う Rust クレートがないこととする。docs/PYTHON_INTERFACE.md は仕様にあって実装していないものをこの節に載せている (`VideoColorSpaceInit`、`PredefinedColorSpace` など)
+  - docs/IDL.md の `## FLAC WebCodecs Registration` の節を削除する。この節は実装しているコーデックの登録仕様として追加したもの (AAC の実装時に `## AAC WebCodecs Registration` を追加している)
+- `CHANGES.md` の `## develop` に、`[CHANGE]` として次の 2 点を記載する
+  - FLAC の削除: codec の `"flac"`、`FlacEncoderConfig`、`AudioEncoderConfig` の `flac` を削除する
+  - ImageDecoder の削除: `ImageDecoder` / `ImageTrack` / `ImageTrackList` / `ImageDecoderInit` / `ImageDecodeOptions` / `ImageDecodeResult` を削除する
 - 将来の再追加は、置き換え先のクレートが用意できた時点で別 issue として扱う
 
 ## 完了条件
 
-- `rg -i 'flac|image_?decoder|ImageTrack'` で、`CHANGES.md` と `issues/` 以外に該当がない
-- `make develop` でビルドでき、`NO_UV_SYNC=1 uv run pytest --timeout=10` がすべて通る
+- `rg -i 'flac|image_?decode|ImageTrack|ImageIO|CoreGraphics|pillow' src tests examples CMakeLists.txt deps.json pyproject.toml uv.lock Makefile README.md THIRD_PARTY_LICENSES.md` で該当がない
+- `rg -i flac docs` で該当がない
+- docs/PYTHON_INTERFACE.md で `rg -i 'image_?decode|ImageTrack'` に一致する行が「## 未実装の機能」の節の中にだけある
+- `make develop` の後に `UV_NO_SYNC=1 uv run pytest tests/ --timeout=10` がすべて通る
 - `uv run ty check` が通る
-- docs/PYTHON_INTERFACE.md と CHANGES.md を更新している
+- `CHANGES.md` の `## develop` に、設計方針の 2 点を `[CHANGE]` として記載している
