@@ -64,7 +64,6 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 
 ### 規約とドキュメント
 
-- AGENTS.md の C++ / nanobind 向けの規約を Rust / PyO3 向けに書き換える (「Python ではなく C++ で機能を実装すること」、pyi スタブの生成、`make format`、ビルド手順など)
 - THIRD_PARTY_LICENSES.md を新しい依存に合わせて更新する
 - docs/PYTHON_INTERFACE.md の API の変更点を更新する
 - `CHANGES.md` の `## develop` に `[CHANGE]` として記載する。Windows で VP8 / VP9 と 3.14t が使えるようになることと、Linux arm64 で Intel VPL が使えなくなること (0016) も記載する
@@ -101,6 +100,22 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 - PyO3 層の Drop では、GIL を解放してからコアクレートの型を Drop する。ワーカースレッドがコールバックで GIL を待っている間に、GIL を保持したまま join してデッドロックしないようにするため (0004 のデストラクタ経路)
 - 0004 のデストラクタ経路 (エンコーダーやデコーダーへの最後の参照を、コールバックの実行中に GIL を保持したスレッドから手放す) のデッドロックが起きないことを確認する Python テストを追加する
 
+### 0013 から引き継ぐ作業
+
+- `AVCNalUnitType` / `HEVCNalUnitType` は PyO3 層で定義する。コアクレートは nal_unit_type を整数で返す
+- コアクレートの H.264 / H.265 のパース関数が返すエラーは、docs/PYTHON_INTERFACE.md の「エラー処理」どおり `ValueError` にする
+- 0013 で直した H.264 / H.265 の振る舞いを、以下の種別で `CHANGES.md` の `## develop` に記載する
+  - `[FIX]` H.265 の SPS で sub-layer の profile_tier_level を読み飛ばす。現行は `sps_max_sub_layers_minus1` が 1 以上で sub-layer のフラグが立っていると、寸法などがずれた値になるか `RuntimeError` になる
+  - `[FIX]` H.264 / H.265 のパラメーターセットで、Exp-Golomb 符号の値のうち仕様が定数で示す値域を外れる値と、符号化サイズ以上のクロップと、寸法の計算が桁あふれする値を `ValueError` にする。`parse_*_annexb` / `parse_*_description` では、そのパラメーターセットを解析に失敗したものとして無視する。現行は値域を検査せずに返し、255 を超える値は 8 ビットに切り詰める。寸法は、クロップが符号化サイズと等しければ 0 を返し、それを超えるか計算が桁あふれすると桁あふれした値を返す
+  - `[FIX]` `parse_avc_sps` / `parse_avc_pps` / `parse_hevc_vps` / `parse_hevc_sps` / `parse_hevc_pps` に途中で切れたデータを渡したときに `ValueError` にする。`parse_*_annexb` / `parse_*_description` では、そのパラメーターセットを無視する。現行は `RuntimeError` になるが、H.265 の SPS は bit depth より後ろで、H.264 の SPS は VUI の一部の位置で切れていても成功する
+  - `[FIX]` `parse_avc_description` / `parse_hevc_description` で、途中で切れた description は切れた位置で解析をやめる。現行は切れた位置からずれたまま読み直し、SPS の中身から PPS の解析結果を作り出すことがある
+  - `[FIX]` `parse_avc_description` で、長さ 0 の SPS / PPS を飛ばして次の要素を読む。現行は、SPS の配列の途中に長さ 0 の SPS があると次の SPS の長さ欄の上位バイトを PPS の個数として読み、長さ 0 の PPS があるとそれより後ろの PPS を読まない
+  - `[FIX]` `HEVCSpsInfo.framerate` を VUI の timing info から返す。現行は常に `None` になる
+  - `[FIX]` `HEVCNalUnitHeader.is_irap` と `is_key_frame` を、nal_unit_type が 22 / 23 (RSV_IRAP_VCL22 / RSV_IRAP_VCL23) のときも真にする
+  - `[FIX]` NVIDIA / Intel VPL の H.265 の description (hvcC) の profile / level / 互換フラグ / chromaFormat / bitDepth を SPS から設定する。現行は固定値で、Main10 などで誤る
+  - `[FIX]` NVIDIA / Intel VPL の H.264 の description (avcC) に、profile_idc が 66 / 77 / 88 以外のときに必要な chroma_format / bit depth の欄を書く
+  - 上の NVIDIA / Intel VPL の 2 件は、0015 / 0016 で description の生成を 0013 の処理に切り替えた時点で変わる。この注記は `CHANGES.md` には書かない
+
 ### 既存の issue
 
 - 0004 / 0006 / 0007 は C++ のワーカースレッド実装の不具合で、C++ 実装の削除によってなくなる。0009 の設計で同じ問題を防いでいることを、既存の tests/test_*_close_reset_deadlock.py と「0009 から引き継ぐ作業」で追加するデストラクタ経路のテストが通ることで確認したうえで closed にする
@@ -109,11 +124,12 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 ## 完了条件
 
 - `uv build --wheel` で wheel をビルドでき、`.pyi` が同梱されている
-- macOS / Ubuntu / Windows で `NO_UV_SYNC=1 uv run pytest --timeout=10` がすべて通る。free-threading の 3.14t を含む
+- macOS / Ubuntu / Windows で `UV_NO_SYNC=1 uv run pytest --timeout=10` がすべて通る。free-threading の 3.14t を含む
 - `uv run ty check` が通る
 - `.github/workflows/wheel.yml` で全プラットフォームの wheel がビルドできる
 - リポジトリに C++ のソース、CMake、nanobind の設定が残っていない
-- AGENTS.md、THIRD_PARTY_LICENSES.md、docs/PYTHON_INTERFACE.md、CHANGES.md を更新している
+- THIRD_PARTY_LICENSES.md、docs/PYTHON_INTERFACE.md、CHANGES.md を更新している
 - 「0008 から引き継ぐ作業」がすべて済んでおり、tombi を含む `prek run --all-files` が通る
 - 「0009 から引き継ぐ作業」がすべて済んでいる
+- 「0013 から引き継ぐ作業」がすべて済んでいる
 - 0004 / 0005 / 0006 / 0007 を closed にしている
