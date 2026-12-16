@@ -2,6 +2,7 @@
 
 - Priority: High
 - Created: 2026-05-20
+- Completed: 2026-05-20
 - Model: Opus 4.7
 - Branch: feature/fix-close-reset-gil-deadlock
 
@@ -247,3 +248,14 @@ Decoder 用テストの事前準備は以下の順:
   ```
 
 - 本 issue クローズと同じコミットで、デストラクタ経路と `VideoDecoder::configure` 経路を扱う後続 issue (`issues/0004-bug-fix-destructor-gil-deadlock.md`) を新規発行し、`issues/SEQUENCE` を 5 に更新する (内容: 「### スコープ外 (別 issue で対応)」 で挙げた 4 デストラクタ + `VideoDecoder::configure` の `cleanup_decoder()` 経由経路に C++ 側で `nb::gil_scoped_release` を取る修正)
+
+## 解決方法
+
+コミット 067321b で修正済み。
+
+- `src/bindings/video_encoder.cpp` / `audio_encoder.cpp` / `video_decoder.cpp` / `audio_decoder.cpp` の `close` / `reset` のバインディング 8 箇所に `nb::call_guard<nb::gil_scoped_release>()` を付与し、`stop_worker()` で `worker_thread_.join()` を待つ間に GIL を解放するようにした
+- 回帰テストとして tests/test_video_encoder_close_reset_deadlock.py / test_audio_encoder_close_reset_deadlock.py / test_video_decoder_close_reset_deadlock.py / test_audio_decoder_close_reset_deadlock.py を追加した
+- `CHANGES.md` の `## develop` に `[FIX]` エントリを追加した
+- スコープ外としたデストラクタと `VideoDecoder::configure` の経路は 0004 で扱う
+
+修正時に issue ファイルの closed への移動が漏れていたため、ここで移動する。
