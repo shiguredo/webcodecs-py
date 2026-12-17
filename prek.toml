@@ -53,6 +53,7 @@ hooks = [
   # cargo のフックは .rs のほかに、Cargo.toml / Cargo.lock / rust-toolchain.toml だけの変更でも動かす。
   # 依存やツールチェーンの更新でビルドや lint が壊れたことにコミットや push の時点で気付くため。
   # types と files は AND で絞り込まれ、rust-toolchain.toml を拾う種別もないため、types は使わず files だけで指定する
+
   # --all でワークスペース全体を対象にし、--check で書き換えずに未フォーマットを検出だけする
   {
     id = "cargo-fmt",
