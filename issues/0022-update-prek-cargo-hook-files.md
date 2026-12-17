@@ -5,7 +5,7 @@
 - Completed: {YYYY-MM-DD}
 - Model: Opus 5.5
 - Branch: feature/update-prek-cargo-hook-files
-- Polished: {YYYY-MM-DD}
+- Polished: 2026-12-17
 - Deps-Closed: 0008
 
 ## 目的
