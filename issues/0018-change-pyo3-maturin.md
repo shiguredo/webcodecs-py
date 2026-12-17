@@ -176,7 +176,7 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 - 0009 で変わった AudioEncoder / AudioDecoder の振る舞いを、以下の種別で `CHANGES.md` の `## develop` に記載する
   - VideoEncoder / VideoDecoder も同じ実行基盤を使うが、C++ の現状が音声と異なる (エラー時に error のコールバックを呼んで処理を続ける、VideoDecoder は closed のときの reset がすでにエラーになるなど) ため、動画の変化は 0011 で整理してこの節に追記する
   - `[CHANGE]` close / reset で保留中の encode / decode を破棄し、output を出さない。AudioDecoder の close は flush しない
-  - `[CHANGE]` codec が前後の ASCII 空白を除くと空になる設定は、`is_config_supported` / configure が TypeError になる。現行の `AudioEncoder::is_config_supported` は例外を出さずに supported を false にして返す
+  - `[CHANGE]` codec が前後の ASCII 空白を除くと空になる設定は、`is_config_supported` / configure が TypeError になる。現行は AudioEncoder / AudioDecoder ともに、`is_config_supported` は例外を出さずに supported を false にして返し、configure は `Unsupported codec: ` の RuntimeError になる
   - `[CHANGE]` closed のときの close / reset が InvalidStateError になる。現行は close が何もせずに戻り、reset は state を unconfigured に戻す
   - `[CHANGE]` dequeue のコールバックは、ワーカースレッドがタスクを取り出すたびに 1 回と、reset / close / エラーで空でないキューを破棄したときに 1 回呼ばれる。現行は encode / decode のたびに呼び出し元のスレッドで 1 回と、出力したパケットごとにワーカースレッドで 1 回呼ばれる
   - `[FIX]` encode / decode の失敗で error のコールバックが呼ばれ、state が closed になる。現行は例外がワーカースレッドの外へ出てプロセスが終了する
