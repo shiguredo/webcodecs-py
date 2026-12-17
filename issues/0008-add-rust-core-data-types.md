@@ -2,7 +2,7 @@
 
 - Priority: Medium
 - Created: 2026-12-16
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-17
 - Model: Opus 5.5
 - Branch: feature/add-rust-core-data-types
 - Polished: 2026-12-17
@@ -188,3 +188,48 @@ C++ の振る舞いをそのまま移すと、以下の不具合も持ち込む�
 - 本 issue のコミットで pre-commit と pre-push の prek のフックが通る
   - `prek run --all-files` は、本 issue と関係のない既存ファイル (`third_party/NvCodec/` の行末空白や `.clang-format` の check-yaml など) で develop の時点から失敗するため、完了条件にしない
 - 既存の Python テスト (`make develop` の後に `UV_NO_SYNC=1 uv run pytest tests/ --timeout=10`) が引き続きすべて通る
+
+## 解決方法
+
+### 追加したもの
+
+- ルートに仮想 workspace の `Cargo.toml` と `rust-toolchain.toml` (channel 1.95、rustfmt / clippy) を追加し、`crates/webcodecs-core/` にコアクレート `webcodecs_core`、`crates/webcodecs-core/pbt/` に PBT のクレート `webcodecs_core_pbt` を置いた。コアクレートの依存は `shiguredo_libyuv` だけ
+- `src/` のモジュール
+  - `video_frame.rs`: `VideoFrame` / `VideoFrameBufferInit` / `VideoFrameCopyToOptions`。W3C WebCodecs の 9.4.2 のコンストラクタ、9.4.5 / 9.4.6 の「Parse Visible Rect」「Verify Rect Offset Alignment」「Parse VideoFrameCopyToOptions」「Compute Layout and Allocation Size」「Parse Rotation」の手順で検査する
+  - `frame_buffer.rs` (非公開): プレーンを詰めて並べたピクセルデータ、layout の計算、フォーマット変換、スケーリング
+  - `video_scaler.rs`: エンコーダーの入力を作る `scale_to_i420` / `scale_to_nv12`。visible_rect を切り出してからスケーリングし、変換する
+  - `audio_data.rs`: `AudioData` / `AudioSampleFormat` / `AudioDataInit` / `AudioDataCopyToOptions`。9.2.5 の「valid AudioDataInit」と「Compute Copy Element Count」の手順で検査し、S16 と F32 の相互変換と `convert_format` を持つ
+  - `encoded_video_chunk.rs` / `encoded_audio_chunk.rs`: 8.1 / 8.2 の EncodedVideoChunk / EncodedAudioChunk
+  - `codec_string.rs`: AV1 / AVC / HEVC / VP8 / VP9 の codec 文字列のパース (`parse_codec_string`)
+  - `types.rs`: `VideoPixelFormat`、`PlaneLayout`、`DomRect`、`VideoColorSpace` と 7.x の列挙型
+  - `error.rs`: `Error` (`InvalidState` / `InvalidArgument` / `NotSupported` / `Libyuv`)。それぞれ InvalidStateError、TypeError / RangeError、NotSupportedError に相当し、`Libyuv` は検証を通った後の libyuv の失敗を表す
+- `.github/workflows/rust.yml`: ubuntu-24.04 / ubuntu-24.04-arm / macos-26 / windows-2025-vs2026 で cargo fmt / clippy / doc / test を実行する
+- `prek.toml`: pre-commit に cargo fmt / clippy、pre-push に cargo test を追加し、`.gitignore` に `target/` を追加した
+
+### 設計判断
+
+- ピクセルデータは、layout を指定した init でも layout どおりに読み、色差の寸法を切り上げたプレーンを詰めて並べた形で持つ。`plane` / `plane_mut` / `plane_dimensions` でプレーンごとに読み書きできる
+- スケーリングは、どのフォーマットも I420 に変換してから行い、縮小を 1 回あたり縦横とも 2 分の 1 までに分けて libyuv の `FilterMode::Bilinear` で行う。拡大は縮小が終わる回にまとめる
+  - C++ の `kFilterBox` を使わない理由: libyuv のボックスフィルターは 1 つの出力画素に集める入力画素の数の逆数を整数に切り捨てて使うため値が小さくなり、縦に 258 画素以上を集めると 16 ビットの合計が桁あふれし得る
+  - 先に I420 にする理由: 4 バイトの画素のバイリニア補間は重みの丸めで値が小さくなり (一色の 255 が 253 になる)、3 バイトの画素の RGBScale は shiguredo_libyuv が公開していない
+  - libyuv は縦横ともちょうど 2 分の 1 を 2x2 の平均、ちょうど 4 分の 3 を固定の重みの専用処理で行い、幅 1 のプレーンは補間しない
+  - libyuv の ScalePlane が扱えない 32768 を超える寸法と、I422 / I444 の色差プレーンが 32768 を超える場合は `NotSupported` にする
+- RGB 系から YUV への変換は BT.601 の limited range で行い、出力の color_space の行列係数を smpte170m、full_range を false にする
+- visible_rect と copy_to の rect の x / y は整数で指定する。9.7 の NOTE は小数を切り捨てるとするが、「Verify Rect Offset Alignment」の文言どおり切り捨てる前の値で位置揃えを確かめる
+- format を指定した copy_to の rect は coded サイズの座標で読み、位置揃えは元のフォーマットで確かめる (9.4.6 の手順 4)
+- close した VideoFrame / AudioData の属性は、既存の Python の API に合わせて元の値を返す (仕様の「Close」は 0 にする)
+- AudioData の S16 と F32 の変換は既存の API と同じく 32767 で対称に変換し、NaN は 0 にする。f32-planar への変換は既存の API と同じく対応しない (9.2.5 の MUST からの逸脱として doc に書いた)
+- codec 文字列は各コーデックの登録が参照する資料 (AV1-ISOBMFF、RFC 6381、ISO/IEC 14496-15 の E.3、VP binding) の書式と値の組み合わせを検査し、エラーは `NotSupported` で返す。予約済みの値は、AV1 の seq_profile 3 から 7 と VP9 の chromaSubsampling 4 から 7 を除いて受け付ける。VP9 の level の「Undefined」の 0 は、7.4 が求める level の曖昧でなさを満たさないため受け付けない
+- `VideoPixelFormat::from_name` は、W3C WebCodecs の VideoPixelFormat にあって対応していない名前を `NotSupported`、それ以外の未知の名前を `InvalidArgument` にする
+- 「振る舞いの基準」の 5 点は C++ の振る舞いを移さず、正しい振る舞いで実装した
+
+### テスト
+
+- 単体テスト: `tests/test_video_frame.rs` / `test_video_scaler.rs` / `test_types.rs` / `test_error.rs` / `test_audio_data.rs` / `test_codec_string.rs` / `test_encoded_video_chunk.rs` / `test_encoded_audio_chunk.rs`。private な `next_scale_step` は `frame_buffer.rs` の `#[cfg(test)]` で全組み合わせを確かめる
+- PBT (`pbt/tests/`): `prop_video_frame.rs` (I420 と NV12 の往復、copy_to と参照実装の一致、rotation)、`prop_video_scaler.rs` (寸法と一色の保存、2 分の 1 の縮小の値、YUV と RGB の変換の値)、`prop_audio_data.rs` (S16 と F32 の往復、copy_to と参照実装の一致)、`prop_codec_string.rs` (組み立てた codec 文字列のパース、書式にない文字の拒否)。カバレッジゲートを `pbt/src/lib.rs` の `assert_gates` で確かめる
+- 既存の Python テスト (`UV_NO_SYNC=1 uv run pytest tests/ --timeout=10`) は 341 件が通り、108 件はハードウェアが必要なためスキップされた
+- `.github/workflows/rust.yml` の全 runner での `cargo test` は、この issue の PR の CI で確かめる
+
+### 0018 への引き継ぎ
+
+- 0008 で変わる振る舞いの `CHANGES.md` への記載、docs への記載、`Error` の Python の例外への対応付け、PyO3 層で決めること (numpy 配列の形と連続性、metadata、frozen と `&mut self` など)、Python テストの期待値の修正、prek の tombi を、0018 の「0008 から引き継ぐ作業」に書いた
