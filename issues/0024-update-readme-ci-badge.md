@@ -21,10 +21,10 @@ README.md の CI のバッジは wheel のワークフローの状態を表示�
 ## 設計方針
 
 - `Actions status` のバッジを Rust のワークフローの状態に替える。URL はワークフローの `name` ではなくファイル名で指す形式 (`actions/workflows/rust.yml/badge.svg`) にし、リンク先もそのワークフローの実行一覧 (`actions/workflows/rust.yml`) にする
-- 0018 の「## 設計方針」と「## 完了条件」に、wheel の `push` を戻すときに wheel のワークフローのバッジを Rust のバッジと並べて加えることを追記する。0018 の後は両方のワークフローが push で動くため、両方を表示する。0018 の `Deps-Open:` に 0024 を加える
+- 0018 の「## 設計方針」の「### ビルドと配布」と「## 完了条件」に、wheel の `push` を戻すときに wheel のワークフローのバッジを Rust のバッジと並べて加えることを追記する。wheel のバッジも同じくファイル名の形式 (`actions/workflows/wheel.yml/badge.svg`、リンク先は `actions/workflows/wheel.yml`) にし、代替テキストは 2 つを区別できるものにする。0018 の後は両方のワークフローが push で動くため、両方を表示する。0018 の `Deps-Open:` に 0024 を加える
 - README.md の変更なので `CHANGES.md` には記載しない (`.md` の変更は変更履歴に反映しない規約)
 
 ## 完了条件
 
-- README.md のバッジが Rust のワークフローの状態を表示している
-- 0018 の「## 設計方針」と「## 完了条件」にバッジの扱いが書かれ、`Deps-Open:` に 0024 がある
+- README.md のバッジの画像の URL が `https://github.com/shiguredo/webcodecs-py/actions/workflows/rust.yml/badge.svg`、リンク先が `https://github.com/shiguredo/webcodecs-py/actions/workflows/rust.yml` になっている
+- 0018 の「## 設計方針」の「### ビルドと配布」と「## 完了条件」にバッジの扱いが書かれ、`Deps-Open:` に 0024 がある
