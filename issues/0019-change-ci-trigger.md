@@ -2,7 +2,7 @@
 
 - Priority: Medium
 - Created: 2026-12-17
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-17
 - Model: Opus 5.5
 - Branch: feature/change-ci-trigger
 - Polished: 2026-12-17
@@ -43,3 +43,17 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) では、0018 �
 - 0018 の「## 完了条件」に `push` の復帰、`paths-ignore`、コメントの削除が書かれ、`Deps-Open:` に 0019 がある
 - `CHANGES.md` の `### misc` に wheel.yml の変更が `[CHANGE]` として記載されている
 - この issue の PR で wheel.yml が動かず、rust.yml が全 runner で通る
+
+## 解決方法
+
+- `.github/workflows/wheel.yml`
+  - `on` から `push` (と `paths-ignore`) を外し、`workflow_dispatch` だけを残した
+  - `on` の上に、PyO3 + maturin に切り替えるまでは C++ の実装をビルドしない方針のため push では動かさないことと、リリースはタグを指定して手動で実行することをコメントで書いた
+- `CHANGES.md` の `## develop` の `### misc` に、`[CHANGE]` として「wheel をビルドする GitHub Actions のワークフローを push で実行しないようにする」を記載した
+- 0018 を書き換えた
+  - 「## 設計方針」の「### ビルドと配布」に、`push` を戻すこと、`paths-ignore` を `**.md` だけにすること (外す前の `test/**` は存在しないディレクトリを指していた)、0019 で加えた 2 行のコメントを削除すること、`CHANGES.md` のエントリの扱い (まだ `## develop` にあれば削除し、リリース済みなら残して新しいエントリを記載する) を追記した
+  - 「## 完了条件」に、`push` の復帰、`paths-ignore`、コメントの削除を追加した
+  - `Deps-Open:` に 0019 を加えた (この issue を closed にする追記コミットで `Deps-Closed:` に移した)
+- この issue と同じ層で、C++ をビルドしない決定に合わせて 0009 から 0017 の完了条件から既存の Python テストを外し、0008 のレビューで見つかった後続の issue への追記 (visible_rect の切り出し、width / height の上限、空の codec 文字列) と、0020 / 0021 / 0022 の起票を行った
+- `/review-diff-code` を 5 周回し、致命的・重要の指摘を反映した。主なものは 0011 の上限の根拠の誤り (32768 はスケーリングの元の制限で、出力は `u32::MAX` まで)、0018 の空の codec の [CHANGE] の現行の挙動、0020 の 0018 への引き継ぎの手順、0017 の ty check が確認にならないこと
+- 「この issue の PR で wheel.yml が動かず、rust.yml が全 runner で通る」は、この issue の PR の CI で確かめる
