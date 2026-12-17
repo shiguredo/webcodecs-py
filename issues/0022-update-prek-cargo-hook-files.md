@@ -25,10 +25,12 @@
   - prek は `files` と `types` を AND で絞り込むため、`types = ["rust"]` を残したまま `files` を足すと、Cargo の設定ファイルだけの変更では引き続き Skipped になる
   - 対象は `.rs` のファイル、任意の階層の `Cargo.toml`、ルートの `Cargo.lock` と `rust-toolchain.toml` とする
 - 3 つのフックで同じ `files` を使う
-- `CHANGES.md` は、0008 の `## develop` の `### misc` の「prek の pre-commit に cargo fmt / cargo clippy を、pre-push に cargo test を追加する」がまだリリースされていないため、新しいエントリは追加しない (develop との最終的な差分は、0008 のエントリで表せる)
+- `CHANGES.md` の扱い
+  - 0008 で `## develop` の `### misc` に追加した「prek の pre-commit に cargo fmt / cargo clippy を、pre-push に cargo test を追加する」がまだ `## develop` にあれば、新しいエントリは追加しない。develop との最終的な差分は、このエントリで表せる
+  - そのエントリがリリース済みのバージョンの節に移っていれば、`## develop` の `### misc` に `[UPDATE]` として、Cargo の設定ファイルの変更でも cargo のフックを動かすことを記載する
 
 ## 完了条件
 
 - `prek run --files <ファイル>` で、`Cargo.toml` / `Cargo.lock` / `rust-toolchain.toml` / `crates/webcodecs-core/Cargo.toml` / `.rs` のファイルのそれぞれについて cargo fmt / cargo clippy が動く
-- `prek run --hook-stage pre-push --files <ファイル>` で、同じファイルについて cargo test が動く
+- `prek run --stage pre-push --files <ファイル>` で、同じファイルについて cargo test が動く
 - `.py` / `.cpp` / `pyproject.toml` だけを渡した場合は、cargo のフックが Skipped になる
