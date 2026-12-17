@@ -26,10 +26,11 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) では、0018 �
 
 - `.github/workflows/wheel.yml` の `on` から `push` を外し、`workflow_dispatch` だけを残す
   - C++ の実装、wheel.yml の各ジョブ、test.yml は 0018 まで残す。手動で実行すれば従来どおり C++ の wheel をビルドできる
-  - タグの push でのリリースも動かなくなる。C++ の wheel をリリースする場合は、タグを指定して wheel.yml を手動で実行する
+  - タグの push でのリリースも動かなくなる。C++ の wheel をリリースする場合は、タグを指定して wheel.yml を手動で実行する。ただし「目的」の 11 のジョブの失敗が直るまでは、`publish_wheel` / `create-release` が依存する `test` まで到達しない
+  - `on` の上に、push で動かさない理由とリリースの手順をコメントで書く
 - 0018 を次のとおり書き換える
-  - 「## 設計方針」の「### ビルドと配布」に、maturin に切り替えるときに wheel.yml の `on` に `push` を戻すことと、下記の `CHANGES.md` の扱いを追記する
-  - 「## 完了条件」に、wheel.yml の `on` に `push` が戻っていることを追加する
+  - 「## 設計方針」の「### ビルドと配布」に、maturin に切り替えるときに wheel.yml の `on` に `push` を戻すこと、`paths-ignore` を `**.md` だけにすること (外す前の `test/**` は存在しないディレクトリを指していた)、`on` の上のコメントを削除すること、下記の `CHANGES.md` の扱いを追記する
+  - 「## 完了条件」に、wheel.yml の `on` に `push` が戻り、`paths-ignore` とコメントが設計方針どおりになっていることを追加する
   - `Deps-Open:` に 0019 を加える。0019 で外した `push` を戻す作業を含むため
 - `CHANGES.md` の `## develop` の `### misc` に、`[CHANGE]` として wheel.yml を push で動かさないようにすることを記載する
   - 0018 で `push` を戻すとき、このエントリがまだ `## develop` にあれば削除する。0019 と 0018 の間のリリースでこのエントリがリリース済みのバージョンの節に移っていれば、そのエントリは残し、`push` を戻すことを `## develop` に新しいエントリとして記載する

@@ -176,6 +176,7 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 - 0009 で変わった AudioEncoder / AudioDecoder の振る舞いを、以下の種別で `CHANGES.md` の `## develop` に記載する
   - VideoEncoder / VideoDecoder も同じ実行基盤を使うが、C++ の現状が音声と異なる (エラー時に error のコールバックを呼んで処理を続ける、VideoDecoder は closed のときの reset がすでにエラーになるなど) ため、動画の変化は 0011 で整理してこの節に追記する
   - `[CHANGE]` close / reset で保留中の encode / decode を破棄し、output を出さない。AudioDecoder の close は flush しない
+  - `[CHANGE]` codec が前後の ASCII 空白を除くと空になる設定は、`is_config_supported` / configure が TypeError になる。現行の `AudioEncoder::is_config_supported` は例外を出さずに supported を false にして返す
   - `[CHANGE]` closed のときの close / reset が InvalidStateError になる。現行は close が何もせずに戻り、reset は state を unconfigured に戻す
   - `[CHANGE]` dequeue のコールバックは、ワーカースレッドがタスクを取り出すたびに 1 回と、reset / close / エラーで空でないキューを破棄したときに 1 回呼ばれる。現行は encode / decode のたびに呼び出し元のスレッドで 1 回と、出力したパケットごとにワーカースレッドで 1 回呼ばれる
   - `[FIX]` encode / decode の失敗で error のコールバックが呼ばれ、state が closed になる。現行は例外がワーカースレッドの外へ出てプロセスが終了する
@@ -213,7 +214,7 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 - macOS / Ubuntu / Windows で `UV_NO_SYNC=1 uv run pytest --timeout=10` がすべて通る。free-threading の 3.14t を含む
 - `uv run ty check` が通る
 - `.github/workflows/wheel.yml` で全プラットフォームの wheel がビルドできる
-- `.github/workflows/wheel.yml` の `on` に `push` が戻っている
+- `.github/workflows/wheel.yml` の `on` に `push` が戻り、`paths-ignore` が `**.md` だけになっていて、手動で実行したときだけビルドする旨のコメントが残っていない
 - リポジトリに C++ のソース、CMake、nanobind の設定が残っていない
 - THIRD_PARTY_LICENSES.md、docs/PYTHON_INTERFACE.md、CHANGES.md を更新している
 - 「0008 から引き継ぐ作業」がすべて済んでおり、tombi を含む `prek run --all-files` が通る
