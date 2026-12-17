@@ -137,6 +137,8 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 - `tests/test_audio_data.py`: data の形が number_of_frames / number_of_channels と合わない場合と、plane_index が範囲外の場合に `RuntimeError`。必須の項目がない場合は `ValueError`
 - `tests/test_video_frame.py`: 必須の項目がない場合に `ValueError` と `format is required` などのメッセージ。`plane()` の範囲外の plane_index は、現行は負の値も含めて `IndexError` になる (テストは確かめていない)。コアクレートの `plane` は plane_index を usize で受け取るため、PyO3 層でそのまま受けると負の値が `OverflowError` に変わる。符号付きの整数で受けて `IndexError` を保つかを決める
 - `Libyuv` は検証を通った後の libyuv の失敗で、WebCodecs に相当する例外がないため、対応付ける例外を決める
+- `Aborted` (AbortError 相当、reset / close で中断された flush が返す) と `Encoding` (EncodingError 相当、error のコールバックと、失敗で中断された flush が返す) に対応付ける例外を決める
+- `WorkerThread` はエンコーダーやデコーダーのワーカースレッドを起動できなかったことを表し、WebCodecs に相当する例外がないため、対応付ける例外を決める
 - ピクセルフォーマットの名前: コアクレートの `VideoPixelFormat::from_name` は、W3C WebCodecs の VideoPixelFormat にあって対応していない名前 (`RGBX` など) に `NotSupported` を、それ以外の未知の名前に `InvalidArgument` を返す。現行はどちらも `RuntimeError` (`Unknown pixel format: ...`) になる
 
 #### PyO3 層で決めて実装すること
@@ -184,6 +186,16 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
   - `[FIX]` output のコールバックの中から呼んだ flush は、すぐ InvalidStateError を返す。現行は自分自身の完了を待ち続けて戻らない
   - `[FIX]` Opus: 1 回の encode で多くのパケットを出すときの timestamp の桁あふれを直す。パケットの先頭位置が 4295 サンプル以上になると起きる (48kHz では 6 パケット目、8kHz では 28 パケット目から)
   - `[FIX]` Opus: EncodedAudioChunk の duration が 0 から 20000 マイクロ秒になる
+  - `[CHANGE]` Opus: bitrate_mode が "constant" のとき CBR でエンコードする。現行は bitrate_mode を見ずに常に VBR でエンコードする
+  - `[CHANGE]` Opus: complexity が 10 を超える設定と packetlossperc が 100 を超える設定は、`is_config_supported` / configure が TypeError になる (W3C WebCodecs Opus Codec Registration の OpusEncoderConfig の有効性の判定)。現行は `is_config_supported` が opus の設定を見ずに supported を返し、configure は libopus が値を拒否したことを無視して、その値を使わずにエンコードする
+  - `[CHANGE]` sample_rate または number_of_channels が 0 の設定は、AudioEncoder / AudioDecoder の `is_config_supported` / configure が TypeError になる (W3C WebCodecs の「valid AudioEncoderConfig」/「valid AudioDecoderConfig」)。現行は `is_config_supported` が supported を false にして返し、configure は RuntimeError になる
+  - `[CHANGE]` Opus: bitrate が 2^31 以上の設定は、libopus の上限のビットレートでエンコードする。現行は C の int に切り詰めた値を libopus に渡すため、切り詰めた後の値のビットレートになるか、0 以下の値として拒否されたことを無視して libopus の既定のビットレートになる
+  - `[CHANGE]` Opus: bitrate が 0 の設定には対応せず、`is_config_supported` は supported を false にし、configure は NotSupportedError になる。現行は libopus が 0 を拒否したことを無視し、libopus の既定のビットレートでエンコードする
+  - `[CHANGE]` Opus: 設定とサンプルレートが異なる AudioData を encode すると、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は設定のサンプルレートの音声とみなしてエンコードする
+  - `[FIX]` close 済みの AudioData の encode は、同期で TypeError になる。現行は close 済みの状態のままキューに積み、ワーカースレッドで F32 に変換するときの例外がスレッドの外へ出てプロセスが終了する
+  - `[FIX]` Opus: 設定とチャンネル数が異なる AudioData を encode すると、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は設定のチャンネル数で読むため、AudioData のチャンネル数が少ないと AudioData の外を読む
+- OpusEncoderConfig の format と frame_duration はコアクレートが持たない。出力は常に Opus のパケット (format "opus") で、フレームの長さは常に 20ms とする。現行の C++ も受け取って無視している。PyO3 層で、"ogg" や 20000 以外の frame_duration を指定されたときに NotSupportedError にするか、受け取って無視するかを決め、変わる場合は `CHANGES.md` に記載する
+- AudioDecoder は W3C WebCodecs の [[key chunk required]] を持たず、configure / flush / reset の直後でも type が delta のチャンクを decode する。仕様は DataError にする。Opus の EncodedAudioChunk の type は常に key なので、docs/PYTHON_INTERFACE.md に仕様からの逸脱として記載する
 - PyO3 層の Drop では、GIL を解放してからコアクレートの型を Drop する。ワーカースレッドがコールバックで GIL を待っている間に、GIL を保持したまま join してデッドロックしないようにするため (0004 のデストラクタ経路)
 - 0004 のデストラクタ経路 (エンコーダーやデコーダーへの最後の参照を、コールバックの実行中に GIL を保持したスレッドから手放す) のデッドロックが起きないことを確認する Python テストを追加する
 
