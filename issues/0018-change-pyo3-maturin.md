@@ -181,24 +181,26 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
   - `[CHANGE]` codec が前後の ASCII 空白を除くと空になる設定は、`is_config_supported` / configure が TypeError になる。現行は AudioEncoder / AudioDecoder ともに、`is_config_supported` は例外を出さずに supported を false にして返し、configure は `Unsupported codec: ` の RuntimeError になる
   - `[CHANGE]` closed のときの close / reset が InvalidStateError になる。現行は close が何もせずに戻り、reset は state を unconfigured に戻す
   - `[CHANGE]` dequeue のコールバックは、ワーカースレッドがタスクを取り出すたびに 1 回と、reset / close / エラーで空でないキューを破棄したときに 1 回呼ばれる。現行は encode / decode のたびに呼び出し元のスレッドで 1 回と、出力したパケットごとにワーカースレッドで 1 回呼ばれる
-  - `[FIX]` encode / decode の失敗で error のコールバックが呼ばれ、state が closed になる。現行は例外がワーカースレッドの外へ出てプロセスが終了する
-  - `[FIX]` output のコールバックの中から close / reset を呼べる。現行は AudioEncoder の close と、AudioEncoder / AudioDecoder の reset が `Resource deadlock avoided` の例外になり、AudioDecoder の close は戻らない
-  - `[FIX]` output のコールバックの中から呼んだ flush は、すぐ InvalidStateError を返す。現行は自分自身の完了を待ち続けて戻らない
-  - `[FIX]` Opus: 1 回の encode で多くのパケットを出すときの timestamp の桁あふれを直す。パケットの先頭位置が 4295 サンプル以上になると起きる (48kHz では 6 パケット目、8kHz では 28 パケット目から)
-  - `[FIX]` Opus: EncodedAudioChunk の duration が 0 から 20000 マイクロ秒になる
   - `[CHANGE]` Opus: bitrate_mode が "constant" のとき CBR でエンコードする。現行は bitrate_mode を見ずに常に VBR でエンコードする
   - `[CHANGE]` Opus: complexity が 10 を超える設定と packetlossperc が 100 を超える設定は、`is_config_supported` / configure が TypeError になる (W3C WebCodecs Opus Codec Registration の OpusEncoderConfig の有効性の判定)。現行は `is_config_supported` が opus の設定を見ずに supported を返し、configure は libopus が値を拒否したことを無視して、その値を使わずにエンコードする
   - `[CHANGE]` sample_rate または number_of_channels が 0 の設定は、AudioEncoder / AudioDecoder の `is_config_supported` / configure が TypeError になる (W3C WebCodecs の「valid AudioEncoderConfig」/「valid AudioDecoderConfig」)。現行は `is_config_supported` が supported を false にして返し、configure は RuntimeError になる
   - `[CHANGE]` Opus: bitrate が 2^31 以上の設定は、libopus の上限のビットレートでエンコードする。現行は C の int に切り詰めた値を libopus に渡すため、切り詰めた後の値のビットレートになるか、0 以下の値として拒否されたことを無視して libopus の既定のビットレートになる (切り詰めた後の値が -1 (`OPUS_BITRATE_MAX`) になる場合だけは上限のビットレートになる)
   - `[CHANGE]` unconfigured / closed のときの flush が InvalidStateError になる。現行は state を見ずに、キューが空になるまで待って戻る
-  - `[CHANGE]` flush の完了を待っている間に reset / close されると AbortError、encode / decode が失敗するとその失敗のエラーで flush が戻る。現行は例外を出さずに戻る
+  - `[CHANGE]` flush の完了を待っている間に reset / close されると、flush が AbortError になる。現行は reset / close がワーカースレッドに残りの encode / decode を処理させてから止めるため、flush は例外を出さずに戻る
   - `[CHANGE]` `on_output` / `on_error` / `on_dequeue` の差し替えは、差し替えより後に積んだ encode / decode に反映する。現行はすぐに差し替えるため、すでに積んだ encode / decode の output / dequeue も新しいコールバックに届く
   - `[CHANGE]` `encode_queue_size` / `decode_queue_size` は、ワーカースレッドが encode / decode を取り出した時点で減る (W3C WebCodecs の encode() / decode() の手順どおり)。現行は処理を終えた後に減るため、処理中の 1 件を数える
-  - `[CHANGE]` Opus: 長さ 0 のチャンクの decode は、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は libopus がパケットの損失として扱い、補間した音声 (5760 フレーム) を出力する
+  - `[CHANGE]` Opus: 長さ 0 のチャンクの decode は、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は libopus がパケットの損失として扱い、補間した音声 (5760 フレーム) を出力する。flush の完了を待っていた場合は、同じエラーで flush が失敗する
   - `[CHANGE]` Opus: bitrate が 0 の設定には対応せず、`is_config_supported` は supported を false にし、configure は NotSupportedError になる。現行は libopus が 0 を拒否したことを無視し、libopus の既定のビットレートでエンコードする
-  - `[CHANGE]` Opus: 設定とサンプルレートが異なる AudioData を encode すると、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は設定のサンプルレートの音声とみなしてエンコードする
+  - `[CHANGE]` Opus: 設定とサンプルレートが異なる AudioData を encode すると、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は設定のサンプルレートの音声とみなしてエンコードする。flush の完了を待っていた場合は、同じエラーで flush が失敗する
+  - `[FIX]` encode / decode の失敗で error のコールバックが呼ばれ、state が closed になる。現行は例外がワーカースレッドの外へ出てプロセスが終了する。flush の完了を待っていた場合は、error のコールバックが呼ばれた後に、同じエラーで flush が失敗する
+  - `[FIX]` output のコールバックの中から close / reset を呼べる。現行は AudioEncoder の close と、AudioEncoder / AudioDecoder の reset が `Resource deadlock avoided` の例外になり、AudioDecoder の close は戻らない
+  - `[FIX]` output のコールバックの中から呼んだ flush は、すぐ InvalidStateError を返す。現行は自分自身の完了を待ち続けて戻らない
+  - `[FIX]` Opus: 1 回の encode で多くのパケットを出すときの timestamp の桁あふれを直す。パケットの先頭位置が 4295 サンプル以上になると起きる (48kHz では 6 パケット目、8kHz では 28 パケット目から)。timestamp が i64 を超える場合は、error のコールバックが EncodingError で呼ばれ、state が closed になる
+  - `[FIX]` Opus: EncodedAudioChunk の duration が 0 から 20000 マイクロ秒になる
   - `[FIX]` close 済みの AudioData の encode は、同期で TypeError になる。現行は close 済みの状態のままキューに積み、ワーカースレッドで F32 に変換するときの例外がスレッドの外へ出てプロセスが終了する
   - `[FIX]` Opus: 設定とチャンネル数が異なる AudioData を encode すると、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は設定のチャンネル数で読むため、AudioData のチャンネル数が少ないと AudioData の外を読む
+  - `[FIX]` configured のときに configure し直すと、それより前に積んだ encode / decode は前の設定で処理し、後に積んだものを新しい設定で処理する。現行は configure の呼び出しで設定とエンコーダー / デコーダーをすぐ作り直すため、積み済みの encode / decode も新しい設定で処理し、古いエンコーダー / デコーダーを破棄せずにリークする
+  - `[FIX]` configured のときに対応しない設定で configure し直すと、is_config_supported の判定で同期的に NotSupportedError になり、前の設定のまま使い続けられる。現行は設定だけを書き換えて state を configured のまま残し、エンコーダー / デコーダーを作れなかった場合は次の encode / decode でプロセスが終了する
 - OpusEncoderConfig の format と frame_duration はコアクレートが持たない。出力は常に Opus のパケット (format "opus") で、フレームの長さは常に 20ms とする。現行の C++ も受け取って無視している。PyO3 層で、"ogg" や 20000 以外の frame_duration を指定されたときに NotSupportedError にするか、受け取って無視するかを決め、変わる場合は `CHANGES.md` に記載する
 - AudioDecoder は W3C WebCodecs の [[key chunk required]] を持たず、configure / flush の直後でも type が delta のチャンクを decode する。仕様は DataError にする。Opus の EncodedAudioChunk の type は常に key なので、docs/PYTHON_INTERFACE.md に仕様からの逸脱として記載する
 - AudioDecoderConfig の description は Opus では使わない。W3C WebCodecs Opus Codec Registration は、description があればビットストリームを Ogg 形式とみなし、Identification Header の Pre-skip で [[priming samples to discard]] を初期化するとしている。docs/PYTHON_INTERFACE.md に仕様からの逸脱として記載する
