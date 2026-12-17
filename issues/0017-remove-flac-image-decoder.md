@@ -61,6 +61,6 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) では、ネイ�
 
 - `rg -i 'flac|image_?decode|ImageTrack|ImageIO|CoreGraphics|pillow' src tests examples CMakeLists.txt deps.json pyproject.toml uv.lock Makefile README.md THIRD_PARTY_LICENSES.md` で該当がない
 - `rg -i flac docs` で該当がない
-- `uv run ruff format --check src/webcodecs/__init__.py` が通り、`src/webcodecs/__init__.py` が構文として正しい
+- `uv run ruff format --check src/webcodecs/__init__.py` が通る (構文が誤っていると解析できずに失敗するため、構文の確認も兼ねる)
 - docs/PYTHON_INTERFACE.md で `rg -i 'image_?decode|ImageTrack'` に一致する行が「## 未実装の機能」の節の中にだけある
 - `CHANGES.md` の `## develop` に、設計方針の 2 点を `[CHANGE]` として記載している
