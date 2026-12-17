@@ -195,12 +195,12 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
   - `[FIX]` encode / decode の失敗で error のコールバックが呼ばれ、state が closed になる。現行は例外がワーカースレッドの外へ出てプロセスが終了する。flush の完了を待っていた場合は、error のコールバックが呼ばれた後に、同じエラーで flush が失敗する
   - `[FIX]` output のコールバックの中から close / reset を呼べる。現行は AudioEncoder の close と、AudioEncoder / AudioDecoder の reset が `Resource deadlock avoided` の例外になり、AudioDecoder の close は戻らない
   - `[FIX]` output のコールバックの中から呼んだ flush は、すぐ InvalidStateError を返す。現行は自分自身の完了を待ち続けて戻らない
-  - `[FIX]` Opus: 1 回の encode で多くのパケットを出すときの timestamp の桁あふれを直す。パケットの先頭位置が 4295 サンプル以上になると起きる (48kHz では 6 パケット目、8kHz では 28 パケット目から)。timestamp が i64 を超える場合は、error のコールバックが EncodingError で呼ばれ、state が closed になる
+  - `[FIX]` Opus: 1 回の encode で多くのパケットを出すときの timestamp の桁あふれを直す。パケットの先頭位置が 4295 サンプル以上になると起きる (48kHz では 6 パケット目、8kHz では 28 パケット目から)。timestamp が i64 を超える場合は、error のコールバックが EncodingError で呼ばれ、state が closed になり、flush の完了を待っていた場合は同じエラーで flush が失敗する (現行は符号付き整数の桁あふれのまま出力する)
   - `[FIX]` Opus: EncodedAudioChunk の duration が 0 から 20000 マイクロ秒になる
   - `[FIX]` close 済みの AudioData の encode は、同期で TypeError になる。現行は close 済みの状態のままキューに積み、ワーカースレッドで F32 に変換するときの例外がスレッドの外へ出てプロセスが終了する
-  - `[FIX]` Opus: 設定とチャンネル数が異なる AudioData を encode すると、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は設定のチャンネル数で読むため、AudioData のチャンネル数が少ないと AudioData の外を読む
+  - `[FIX]` Opus: 設定とチャンネル数が異なる AudioData を encode すると、error のコールバックが EncodingError で呼ばれ、state が closed になる。flush の完了を待っていた場合は、同じエラーで flush が失敗する。現行は設定のチャンネル数で読むため、AudioData のチャンネル数が少ないと AudioData の外を読み、多いと誤った並びとして読んだ音声をエンコードする
   - `[FIX]` configured のときに configure し直すと、それより前に積んだ encode / decode は前の設定で処理し、後に積んだものを新しい設定で処理する。現行は configure の呼び出しで設定とエンコーダー / デコーダーをすぐ作り直すため、積み済みの encode / decode も新しい設定で処理し、古いエンコーダー / デコーダーを破棄せずにリークする
-  - `[FIX]` configured のときに対応しない設定で configure し直すと、is_config_supported の判定で同期的に NotSupportedError になり、前の設定のまま使い続けられる。現行は設定だけを書き換えて state を configured のまま残し、エンコーダー / デコーダーを作れなかった場合は次の encode / decode でプロセスが終了する
+  - `[FIX]` configured のときに対応しない設定で configure し直すと、configure が同期的にエラーになり、前の設定のまま使い続けられる (例外の型は「Error を Python の例外に対応付ける」に従う)。現行も configure は同期的に例外を出すが、設定だけを書き換えて state を configured のまま残す。AudioEncoder では、サンプルレートで拒否された場合は古いエンコーダーを書き換えた設定 (チャンネル数、フレームサイズ、timestamp の計算) で使い続け、codec を書き換えた場合は encode を何も出さずに捨て、`opus_encoder_create` が失敗した場合は次の encode でプロセスが終了する。AudioDecoder も同じ構造
 - OpusEncoderConfig の format と frame_duration はコアクレートが持たない。出力は常に Opus のパケット (format "opus") で、フレームの長さは常に 20ms とする。現行の C++ も受け取って無視している。PyO3 層で、"ogg" や 20000 以外の frame_duration を指定されたときに NotSupportedError にするか、受け取って無視するかを決め、変わる場合は `CHANGES.md` に記載する
 - AudioDecoder は W3C WebCodecs の [[key chunk required]] を持たず、configure / flush の直後でも type が delta のチャンクを decode する。仕様は DataError にする。Opus の EncodedAudioChunk の type は常に key なので、docs/PYTHON_INTERFACE.md に仕様からの逸脱として記載する
 - AudioDecoderConfig の description は Opus では使わない。W3C WebCodecs Opus Codec Registration は、description があればビットストリームを Ogg 形式とみなし、Identification Header の Pre-skip で [[priming samples to discard]] を初期化するとしている。docs/PYTHON_INTERFACE.md に仕様からの逸脱として記載する
