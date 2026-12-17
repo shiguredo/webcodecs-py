@@ -11,7 +11,7 @@ use std::sync::{Arc, Barrier, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use helpers::{Collector, WAIT, block_first_dequeue, retry_until_flush_waited};
+use helpers::{Collector, WAIT, block_first_dequeue, retry_until_flush_waited, spawn_background};
 use webcodecs_core::audio_data::{AudioData, AudioDataInit, AudioSampleFormat};
 use webcodecs_core::audio_encoder::{
     AudioEncoder, AudioEncoderConfig, OpusApplication, OpusEncoderConfig, OpusSignal,
@@ -501,7 +501,7 @@ mod encode {
         );
         assert!(
             events.drain().is_empty(),
-            "2 パケット目の output が出ないこと"
+            "2 パケット目は失敗するため、output は 1 パケット目だけであること"
         );
     }
 }
@@ -567,6 +567,40 @@ mod lifecycle {
         assert!(matches!(encoder.flush(), Err(Error::InvalidState(_))));
         assert_eq!(encoder.state(), CodecState::Closed);
         errors.assert_empty("error のコールバック");
+    }
+
+    #[test]
+    fn reconfigure_applies_to_later_encodes() {
+        // configured のまま別の設定で configure し直すと、それより前に積んだ encode は前の設定で、
+        // 後に積んだ encode は新しい設定でエンコードされ、output は積んだ順に出る
+        let (encoder, outputs, errors) = encoder_with_collectors();
+        encoder
+            .configure(opus_encoder_config(48_000, 2))
+            .expect("configure できること");
+        encoder
+            .encode(&sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 0))
+            .expect("encode を積めること");
+        encoder
+            .configure(opus_encoder_config(24_000, 1))
+            .expect("configure し直せること");
+        encoder
+            .encode(&sine_f32(24_000, 1, 480, 1_000_000))
+            .expect("encode を積めること");
+        encoder.flush().expect("flush が成功すること");
+        let timestamps: Vec<i64> = outputs
+            .drain()
+            .iter()
+            .map(EncodedAudioChunk::timestamp)
+            .collect();
+        assert_eq!(
+            timestamps,
+            vec![0, 1_000_000],
+            "積んだ順に output が出ること"
+        );
+        assert!(
+            errors.drain().is_empty(),
+            "設定と一致する AudioData なので error のコールバックが呼ばれないこと"
+        );
     }
 
     #[test]
@@ -658,7 +692,7 @@ mod lifecycle {
         // close はワーカースレッドの終了を待つため、止めているワーカースレッドを再開させる前に別スレッドで呼ぶ
         let closer = {
             let encoder = Arc::clone(&encoder);
-            thread::spawn(move || encoder.close())
+            spawn_background(move || encoder.close())
         };
         // close は state を closed にしてからワーカースレッドの終了を待つ
         let deadline = Instant::now() + WAIT;
@@ -675,10 +709,7 @@ mod lifecycle {
             "キューのサイズが 0 になること"
         );
         gate.send(()).expect("ワーカースレッドが待っていること");
-        closer
-            .join()
-            .expect("close を呼んだスレッドが panic しないこと")
-            .expect("close できること");
+        closer.wait("close").expect("close できること");
 
         // close はワーカースレッドの終了を待って戻るため、この時点でコールバックはすべて呼ばれ終わっている
         assert_eq!(
@@ -782,12 +813,12 @@ mod lifecycle {
                 dequeues.recv("encode の dequeue");
                 let flusher = {
                     let encoder = Arc::clone(&encoder);
-                    thread::spawn(move || encoder.flush())
+                    spawn_background(move || encoder.flush())
                 };
                 thread::sleep(delay);
                 let operator = {
                     let encoder = Arc::clone(&encoder);
-                    thread::spawn(move || {
+                    spawn_background(move || {
                         if use_close {
                             encoder.close()
                         } else {
@@ -796,13 +827,10 @@ mod lifecycle {
                     })
                 };
                 // close はワーカースレッドの終了を待つため、flush の結果を受け取ってから再開させる
-                let result = flusher
-                    .join()
-                    .expect("flush を呼んだスレッドが panic しないこと");
+                let result = flusher.wait("flush");
                 gate.send(()).expect("ワーカースレッドが待っていること");
                 operator
-                    .join()
-                    .expect("操作したスレッドが panic しないこと")
+                    .wait("reset / close")
                     .expect("reset / close できること");
                 drop(encoder);
                 assert!(
@@ -1068,14 +1096,12 @@ mod callbacks {
                 dequeues.recv("encode の dequeue");
                 let flusher = {
                     let encoder = Arc::clone(&encoder);
-                    thread::spawn(move || encoder.flush())
+                    spawn_background(move || encoder.flush())
                 };
                 thread::sleep(delay);
                 // ワーカースレッドを再開させると、encode の output のコールバックの中で reset / close する
                 gate.send(()).expect("ワーカースレッドが待っていること");
-                flusher
-                    .join()
-                    .expect("flush を呼んだスレッドが panic しないこと")
+                flusher.wait("flush")
             });
             assert!(
                 matches!(error, Error::Aborted(_)),
@@ -1166,14 +1192,12 @@ mod callbacks {
             dequeues.recv("encode の dequeue");
             let flusher = {
                 let encoder = Arc::clone(&encoder);
-                thread::spawn(move || encoder.flush())
+                spawn_background(move || encoder.flush())
             };
             // flush の待ちの登録は公開 API から観測できないため、登録が panic より遅れた回は猶予を延ばしてやり直す
             thread::sleep(Duration::from_millis(10 << attempt));
             gate.send(()).expect("ワーカースレッドが待っていること");
-            let result = flusher
-                .join()
-                .expect("flush を呼んだスレッドが panic しないこと");
+            let result = flusher.wait("flush");
             assert_eq!(encoder.state(), CodecState::Closed, "closed になること");
             // closed になった後の close は InvalidState で、panic は伝えない
             assert!(matches!(encoder.close(), Err(Error::InvalidState(_))));

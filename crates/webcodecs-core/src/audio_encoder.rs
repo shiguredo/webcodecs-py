@@ -12,7 +12,7 @@
 // 変えない。既存の Python の API の振る舞いに合わせるため。
 
 use crate::audio_data::AudioData;
-use crate::codec_runtime::{CodecFunctions, CodecRuntime};
+use crate::codec_runtime::{CodecFunctions, CodecRuntime, Emit};
 use crate::encoded_audio_chunk::EncodedAudioChunk;
 use crate::error::Error;
 use crate::opus::OpusEncoder;
@@ -163,7 +163,11 @@ fn check_supported(config: &AudioEncoderConfig) -> Result<(), Error> {
     };
     match codec {
         AudioEncoderCodec::Opus => {
-            crate::opus::check_supported("encoder", config.sample_rate, config.number_of_channels)?;
+            crate::opus::supported_channels(
+                "encoder",
+                config.sample_rate,
+                config.number_of_channels,
+            )?;
             // libopus は 0 のビットレートを不正な値として扱う
             if config.bitrate == Some(0) {
                 return Err(Error::NotSupported(
@@ -193,7 +197,7 @@ fn create_instance(config: &AudioEncoderConfig) -> Result<EncoderInstance, Error
 fn encode_input(
     instance: &mut EncoderInstance,
     data: AudioData,
-    emit: &mut dyn FnMut(EncodedAudioChunk),
+    emit: Emit<'_, EncodedAudioChunk>,
 ) -> Result<(), Error> {
     match instance {
         EncoderInstance::Opus(encoder) => encoder.encode(&data, emit),
@@ -202,7 +206,7 @@ fn encode_input(
 
 fn flush_instance(
     instance: &mut EncoderInstance,
-    _emit: &mut dyn FnMut(EncodedAudioChunk),
+    _emit: Emit<'_, EncodedAudioChunk>,
 ) -> Result<(), Error> {
     match instance {
         // encode のたびに端数をゼロで埋めてパケットにするため、保持している出力はない
@@ -215,7 +219,7 @@ fn flush_instance(
 /// W3C WebCodecs の AudioEncoder に対応する。エンコードはインスタンスごとに 1 つ持つワーカースレッドで行い、
 /// output / error / dequeue のコールバックはワーカースレッドから呼ぶ。メソッドは複数のスレッドから同時に呼べる。
 /// Drop はワーカースレッドを止めて終了を待つ (コールバックの中で Drop した場合は待たない)。
-/// コールバックが panic してワーカースレッドが終わっていた場合は、close または Drop でその panic を再開する。
+/// コールバックが panic してワーカースレッドが終わると state は closed になり、その panic は Drop で再開する。
 pub struct AudioEncoder {
     runtime: CodecRuntime<AudioEncoderConfig, AudioData, EncodedAudioChunk>,
 }
@@ -312,7 +316,9 @@ impl AudioEncoder {
     ///
     /// # Panics
     ///
-    /// コールバックが panic してワーカースレッドが終わっていた場合は、その panic を呼び出し元で再開する。
+    /// close が state を closed にしてからワーカースレッドが終わるまでの間にコールバックが panic した場合は、
+    /// その panic を呼び出し元で再開する。panic ですでに closed になっていた場合は [`Error::InvalidState`] を返し、
+    /// panic は Drop で再開する。
     pub fn close(&self) -> Result<(), Error> {
         self.runtime.close()
     }
@@ -331,7 +337,8 @@ impl AudioEncoder {
 
     /// output のコールバックを差し替える
     ///
-    /// 差し替え以降にワーカースレッドが出す output に反映する。
+    /// 差し替えより後に積んだ処理の output に反映する。差し替えより前に積んだ処理の output は、差し替えの後に
+    /// 出る場合も差し替え前のコールバックに届く。
     pub fn on_output(&self, output: impl FnMut(EncodedAudioChunk) + Send + 'static) {
         self.runtime.set_output(Box::new(output));
     }

@@ -15,6 +15,19 @@ const SAMPLE_RATES: [u32; 5] = [8_000, 12_000, 16_000, 24_000, 48_000];
 /// 1 ケースで encode する AudioData の最大パケット数
 const MAX_PACKETS: u32 = 6;
 
+/// AudioData を F32 に変換したサンプルの二乗和を返す
+fn energy(audio: &AudioData) -> noprop::TestResult<f64> {
+    let converted = audio.convert_format(AudioSampleFormat::F32)?;
+    Ok(converted
+        .data()?
+        .chunks_exact(4)
+        .map(|bytes| {
+            let sample = f32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            f64::from(sample) * f64::from(sample)
+        })
+        .sum())
+}
+
 /// 新しい Opus のエンコーダーで AudioData を 1 回 encode し、出力したチャンクを返す
 fn encode_with_new_encoder(audio: &AudioData) -> noprop::TestResult<Vec<EncodedAudioChunk>> {
     let (chunk_sender, chunk_receiver) = mpsc::channel::<EncodedAudioChunk>();
@@ -59,6 +72,9 @@ fn opus_encode_decode_round_trip() -> noprop::TestResult {
     let s16_inputs = Cell::new(0usize);
     // ステレオ: p = 1/2
     let stereo_inputs = Cell::new(0usize);
+    // 音声の中身を確かめるケース (2 パケット分以上): 乱数側は 1..=6 パケット分から選ぶため 5/6 を超え、
+    // p ≥ 2/3 × 5/6 = 5/9。(4/9)^256 は無視できる
+    let energy_checks = Cell::new(0usize);
     let mut runner = noprop::Runner::new(seed);
     runner.run(256, |ctx| {
         let sample_rate = noprop::sample_choice(ctx, &SAMPLE_RATES);
@@ -194,6 +210,24 @@ fn opus_encode_decode_round_trip() -> noprop::TestResult {
             );
         }
 
+        // デコードした音声が入力の音声を表していること。入力は振幅が一様に分布する雑音で、Opus は帯域ごとの
+        // エネルギーを保って符号化するため、全体の二乗和はほぼ保たれる。デコードした音声はアルゴリズム遅延
+        // (6.5ms) の分だけ後ろにずれ、最後のパケットの末尾が出力に含まれないため、2 パケット分 (40ms) 以上の
+        // 入力に限って確かめ、4 倍までの差を許す
+        if number_of_frames >= packet_frames * 2 {
+            let input_energy = energy(&audio)?;
+            let decoded_energy = decoded
+                .iter()
+                .map(energy)
+                .sum::<noprop::TestResult<f64>>()?;
+            let ratio = decoded_energy / input_energy;
+            assert!(
+                (0.25..=4.0).contains(&ratio),
+                "デコードした音声の二乗和が入力の 1/4 から 4 倍に収まること: {ratio}"
+            );
+            energy_checks.set(energy_checks.get() + 1);
+        }
+
         if number_of_frames % packet_frames == 0 {
             exact_packets.set(exact_packets.get() + 1);
         } else {
@@ -213,6 +247,7 @@ fn opus_encode_decode_round_trip() -> noprop::TestResult {
             (&exact_packets, "端数がないケース"),
             (&s16_inputs, "S16 の入力"),
             (&stereo_inputs, "ステレオ"),
+            (&energy_checks, "音声の中身を確かめるケース"),
         ],
         &runner,
     );

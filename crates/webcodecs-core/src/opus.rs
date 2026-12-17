@@ -9,6 +9,7 @@
 use crate::audio_data::{AudioData, AudioDataInit, AudioSampleFormat};
 use crate::audio_decoder::AudioDecoderConfig;
 use crate::audio_encoder::{AudioEncoderConfig, OpusApplication, OpusSignal};
+use crate::codec_runtime::Emit;
 use crate::encoded_audio_chunk::{EncodedAudioChunk, EncodedAudioChunkInit, EncodedAudioChunkType};
 use crate::error::Error;
 use crate::types::BitrateMode;
@@ -25,11 +26,9 @@ const MAX_CHANNELS: u8 = 2;
 /// 既存の Python の API と同じ値を明示する。
 const DEFAULT_BITRATE: u64 = 128_000;
 
+// 根拠: Opus Codec Registration の 6.1 OpusEncoderConfig は、complexity の既定値をモバイル以外で 9 とすることを
+// 推奨する (SHOULD)。shiguredo_opus の未指定時の値は libopus に任せたもので、明示して値を固定する
 /// complexity を指定しない場合に使う計算量
-///
-/// Opus Codec Registration の 6.1 OpusEncoderConfig は、complexity の既定値をモバイル以外で 9 とすることを
-/// 推奨する (SHOULD)。
-/// shiguredo_opus の未指定時の値は libopus に任せたもので、明示して値を固定する。
 const DEFAULT_COMPLEXITY: u8 = 9;
 
 /// 1 パケットが表す長さ (マイクロ秒)
@@ -41,7 +40,7 @@ const PACKET_DURATION_US: u64 = 20_000;
 ///
 /// `role` はエラーメッセージに使う役割の名前 (encoder / decoder)。対応していない場合は [`Error::NotSupported`] を
 /// 返す。メッセージは既存の Python の API と同じく NotSupportedError と対応する値を含む。
-pub(crate) fn check_supported(
+pub(crate) fn supported_channels(
     role: &str,
     sample_rate: u32,
     number_of_channels: u32,
@@ -73,7 +72,8 @@ impl OpusEncoder {
     ///
     /// 作れなかった場合は [`Error::NotSupported`] を返す。
     pub(crate) fn new(config: &AudioEncoderConfig) -> Result<Self, Error> {
-        let channels = check_supported("encoder", config.sample_rate, config.number_of_channels)?;
+        let channels =
+            supported_channels("encoder", config.sample_rate, config.number_of_channels)?;
         let mut encoder_config = shiguredo_opus::EncoderConfig::new(config.sample_rate, channels);
         // shiguredo_opus は bitrate を c_int に変換して渡す。libopus は 500 未満を 500 に、
         // 上限を超える値を上限に丸めるため、c_int に収まるよう丸めてから渡す
@@ -131,11 +131,11 @@ impl OpusEncoder {
     ///
     /// AudioData を 20ms ごとに分け、最後の端数はゼロで埋めて 1 パケットにする。
     /// AudioData のサンプリングレートやチャンネル数が設定と異なる場合、F32 に変換できないフォーマットの場合、
-    /// エンコードに失敗した場合は [`Error::Encoding`] を返す。
+    /// パケットの timestamp が i64 を超える場合、エンコードに失敗した場合は [`Error::Encoding`] を返す。
     pub(crate) fn encode(
         &mut self,
         data: &AudioData,
-        emit: &mut dyn FnMut(EncodedAudioChunk),
+        emit: Emit<'_, EncodedAudioChunk>,
     ) -> Result<(), Error> {
         if data.sample_rate() != self.sample_rate
             || data.number_of_channels() != self.number_of_channels
@@ -210,7 +210,7 @@ impl OpusDecoder {
     pub(crate) fn new(config: &AudioDecoderConfig) -> Result<Self, Error> {
         let sample_rate = config.sample_rate;
         let number_of_channels = config.number_of_channels;
-        let channels = check_supported("decoder", sample_rate, number_of_channels)?;
+        let channels = supported_channels("decoder", sample_rate, number_of_channels)?;
         let decoder =
             shiguredo_opus::Decoder::new(shiguredo_opus::DecoderConfig::new(sample_rate, channels))
                 .map_err(|error| {
@@ -229,14 +229,15 @@ impl OpusDecoder {
     pub(crate) fn decode(
         &mut self,
         chunk: &EncodedAudioChunk,
-        emit: &mut dyn FnMut(AudioData),
+        emit: Emit<'_, AudioData>,
     ) -> Result<(), Error> {
         let samples = self
             .decoder
             .decode_f32(chunk.data())
             .map_err(|error| Error::Encoding(format!("Opus decoding failed: {error}")))?;
         let number_of_frames = samples.len() / self.number_of_channels as usize;
-        // サンプルを含まないパケットからは AudioData を作れない (フレーム数 0 は不正) ため出力しない
+        // libopus は正しいパケットから 0 サンプルを返さない (フレーム数 0 のパケットは不正なパケットとして失敗する) が、
+        // フレーム数 0 の AudioData は作れないため、防御として出力しない
         if number_of_frames == 0 {
             return Ok(());
         }

@@ -95,3 +95,31 @@ pub fn retry_until_flush_waited(mut scenario: impl FnMut(Duration) -> Result<(),
     }
     panic!("flush の待ちが一度も中断の前に登録されなかった");
 }
+
+/// 別スレッドで実行している処理の結果
+///
+/// 処理が戻らない不具合があってもテストが止まり続けないよう、結果は [`WAIT`] を上限に待つ。
+pub struct Background<T> {
+    receiver: Receiver<T>,
+}
+
+impl<T> Background<T> {
+    /// 結果を受け取る。[`WAIT`] 以内に戻らない場合と、処理が panic した場合は panic する
+    pub fn wait(self, what: &str) -> T {
+        self.receiver
+            .recv_timeout(WAIT)
+            .unwrap_or_else(|error| panic!("{what} が戻らない: {error}"))
+    }
+}
+
+/// `operation` を別スレッドで実行する
+pub fn spawn_background<T: Send + 'static>(
+    operation: impl FnOnce() -> T + Send + 'static,
+) -> Background<T> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        // テストのスレッドが待つのをやめた後は、結果を受け取る側がいない
+        let _ = sender.send(operation());
+    });
+    Background { receiver }
+}

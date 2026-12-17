@@ -11,7 +11,7 @@ mod helpers;
 use std::sync::Arc;
 use std::thread;
 
-use helpers::{Collector, block_first_dequeue, retry_until_flush_waited};
+use helpers::{Collector, block_first_dequeue, retry_until_flush_waited, spawn_background};
 use webcodecs_core::audio_data::{AudioData, AudioSampleFormat};
 use webcodecs_core::audio_decoder::{AudioDecoder, AudioDecoderConfig};
 use webcodecs_core::encoded_audio_chunk::{
@@ -289,15 +289,13 @@ fn flush_waiting_for_invalid_packet_fails() {
         dequeues.recv("不正なパケットの dequeue");
         let flusher = {
             let decoder = Arc::clone(&decoder);
-            thread::spawn(move || decoder.flush())
+            spawn_background(move || decoder.flush())
         };
         thread::sleep(delay);
         gate_sender
             .send(())
             .expect("ワーカースレッドが待っていること");
-        let result = flusher
-            .join()
-            .expect("flush を呼んだスレッドが panic しないこと");
+        let result = flusher.wait("flush");
         assert!(
             matches!(errors.recv("error のコールバック"), Error::Encoding(_)),
             "error のコールバックが Encoding で呼ばれること"
