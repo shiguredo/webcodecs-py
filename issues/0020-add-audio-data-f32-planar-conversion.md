@@ -43,5 +43,5 @@ W3C WebCodecs の AudioData の copyTo は、どのサンプルフォーマッ�
 - f32-planar 以外への未対応の変換が `Error::NotSupported` になることを単体テストで検証している
 - `AudioData::copy_to` の doc に f32-planar への変換の逸脱の記述が残っていない
 - 設計方針のとおり、0018 の「### 0020 から引き継ぐ作業」または `CHANGES.md` の `## develop` に、f32-planar への変換の `[ADD]` を書いている
-- 0018 または docs/PYTHON_INTERFACE.md に、f32-planar への変換に対応しない旨の記述が残っていない
+- 設計方針のとおり、0018 がまだ closed でなければ 0018 の「#### docs/PYTHON_INTERFACE.md への記載」に、0018 がすでに closed なら docs/PYTHON_INTERFACE.md に、f32-planar への変換に対応しない旨の記述が残っていない
 - `cargo test` が `.github/workflows/rust.yml` の全 runner で通る
