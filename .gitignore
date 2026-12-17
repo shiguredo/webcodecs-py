@@ -25,3 +25,6 @@ _deps/
 *.ivf
 *.y4m
 *.mp4
+
+# Rust
+target/

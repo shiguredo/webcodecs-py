@@ -2,7 +2,15 @@
 # See https://prek.j178.dev for more information.
 #:schema https://www.schemastore.org/prek.json
 
-exclude = { glob = ["_deps/**", "_build/**", ".venv/**"] }
+# stages を宣言していないフックは pre-commit でだけ実行される。
+# builtin の trailing-whitespace / end-of-file-fixer は自身で pre-push も宣言しているため、pre-push でも動く
+default_stages = ["pre-commit"]
+# prek install で pre-commit と pre-push の両方の Git フックを入れる
+default_install_hook_types = ["pre-commit", "pre-push"]
+exclude = { glob = ["_deps/**", "_build/**", ".venv/**", "target/**"] }
+
+# tombi の lint / format はまだ入れない。pyproject.toml の [[tool.dynamic-metadata]] は
+# scikit-build-core では正しい設定だが、tombi の lint がスキーマ違反として失敗し、整形では解消できないため
 
 [[repos]]
 repo = "builtin"
@@ -40,6 +48,37 @@ hooks = [
     entry = "uv run ty check",
     pass_filenames = false,
     always_run = true,
+    priority = 20,
+  },
+  # --all でワークスペース全体を対象にし、--check で書き換えずに未フォーマットを検出だけする
+  {
+    id = "cargo-fmt",
+    name = "cargo fmt",
+    language = "system",
+    entry = "cargo fmt --all -- --check",
+    types = ["rust"],
+    pass_filenames = false,
+    priority = 0,
+  },
+  # --all-targets でテストも lint し、-D warnings で警告をエラーに昇格する
+  {
+    id = "cargo-clippy",
+    name = "cargo clippy",
+    language = "system",
+    entry = "cargo clippy --all-targets -- -D warnings",
+    types = ["rust"],
+    pass_filenames = false,
+    priority = 10,
+  },
+  # コミットを遅くしないため pre-push でだけ実行する
+  {
+    id = "cargo-test",
+    name = "cargo test",
+    language = "system",
+    entry = "cargo test",
+    types = ["rust"],
+    pass_filenames = false,
+    stages = ["pre-push"],
     priority = 20,
   },
 ]

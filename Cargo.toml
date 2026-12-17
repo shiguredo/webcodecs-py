@@ -1,0 +1,11 @@
+# webcodecs-py の Rust のクレートをまとめる仮想 workspace
+[workspace]
+resolver = "3"
+members = ["crates/webcodecs-core", "crates/webcodecs-core/pbt"]
+
+# 各クレートが継承する共通の設定
+# rust-version は rust-toolchain.toml の channel と同時に更新する
+[workspace.package]
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
