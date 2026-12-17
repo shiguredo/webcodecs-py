@@ -40,6 +40,6 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) では、0018 �
 - `.github/workflows/wheel.yml` の `on` が `workflow_dispatch` だけになっている
 - `on` の上に、push で動かさない理由とリリースの手順のコメントがある
 - 0018 の「## 設計方針」の「### ビルドと配布」に、`push` を戻すこと、`paths-ignore` を `**.md` だけにすること、コメントを削除すること、`CHANGES.md` のエントリの扱いが書かれている
-- 0018 の「## 完了条件」に `push` の復帰が書かれ、`Deps-Open:` に 0019 がある
+- 0018 の「## 完了条件」に `push` の復帰、`paths-ignore`、コメントの削除が書かれ、`Deps-Open:` に 0019 がある
 - `CHANGES.md` の `### misc` に wheel.yml の変更が `[CHANGE]` として記載されている
 - この issue の PR で wheel.yml が動かず、rust.yml が全 runner で通る
