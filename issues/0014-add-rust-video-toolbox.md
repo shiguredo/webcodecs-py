@@ -55,6 +55,7 @@ native_buffer の入力には `Encoder::encode_pixel_buffer` (unsafe) が使え�
 - 着手前に、上記の機能追加を video-toolbox-rs で行い、安定版としてリリースしておく
 - 依存は macOS ターゲット限定で追加する
 - VideoEncoder / VideoDecoder は 0011 の基盤を使う
+- 0011 と同じく、encode に渡されたフレームは visible_rect の領域を切り出してから configure の width / height に合わせる。VTPixelTransferSession でスケーリングする場合も、visible_rect の領域を入力にする
 - 出力形式の切り替え、description の生成、デコーダー入力の Annex B から長さ前置形式への変換は 0013 の処理を使う
 - shiguredo_video_toolbox の `Encoder` / `Decoder` は `Send` だが `Sync` ではないため、ワーカースレッドが所有する
 - コールバックは Video Toolbox の内部スレッドから呼ばれる。デコード結果の `Nv12Frame` / `I420Frame` は `Send` ではないため、コールバックの中でコピーしてからワーカースレッドへ渡す
@@ -69,4 +70,3 @@ native_buffer の入力には `Encoder::encode_pixel_buffer` (unsafe) が使え�
   - VP9 / AV1 のデコード (0011 / 0012 のエンコーダーで作ったストリームを使う)
   - CVPixelBuffer を入力にしたエンコード
   - configure と異なる解像度のフレームのスケーリング
-- 既存の Python テストが引き続きすべて通る
