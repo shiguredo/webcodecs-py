@@ -70,7 +70,11 @@ Windows (MSVC) への対応は 2026.2.0-canary.3 からなので、それ以降�
 - VideoEncoder / VideoDecoder は 0009 の実行基盤を使う
   - 0009 の実行基盤に移ることで、VideoEncoder / VideoDecoder の振る舞いも現行の C++ から変わる。現行の C++ は音声と異なり、encode / decode の失敗で error のコールバックを呼んで処理を続け、VideoDecoder は closed のときの reset をすでにエラーにしている
   - 変わる振る舞いを現行の C++ (`src/bindings/video_encoder.cpp` / `video_decoder.cpp`) と比べて整理し、`[CHANGE]` / `[FIX]` の種別を付けて 0018 の「0009 から引き継ぐ作業」に追記する
-- 解像度が異なるフレームの変換とスケーリングは 0008 で実装したものを使う
+- encode に渡されたフレームは、0008 の `scale_to_i420` で visible_rect の領域を切り出してから configure の width / height に合わせる
+  - configure と比べるのは coded サイズではなく visible_rect の寸法とする。W3C WebCodecs の VideoEncoderConfig の width / height は、visible の寸法が異なるフレームのスケーリングを求めている。0008 の「振る舞いの基準」も、すべてのエンコーダーが visible_rect の領域を切り出すとしている
+  - 0012 / 0014 / 0015 / 0016 のエンコーダーも同じ扱いにする
+- configure の width / height に、コーデックが扱える上限を設ける。上限を超える設定は `is_config_supported` で supported を false にし、configure をエラーにする。0008 の `scale_to_i420` / `scale_to_nv12` は出力の寸法を 32768 までしか制限せず、32768x32768 の I420 では約 1.5 GiB を確保するため
+- codec が前後の ASCII 空白を除くと空になる設定は、W3C WebCodecs の「valid VideoEncoderConfig」/「valid VideoDecoderConfig」に従って不正な設定 (TypeError 相当の `Error::InvalidArgument`) にする。0008 の `parse_codec_string` は空の文字列を `Error::NotSupported` にするため、パースの前に確かめる
 - temporalLayerId は現行と同じく webcodecs-py 側で周期から計算し、フレームごとのレイヤ指定だけを shiguredo_libvpx に渡す
 - flush では、lag_in_frames が 0 でない場合も含めて、エンコーダー内に残ったフレームをすべて出力する
 - `EncodedFrame` / `DecodedFrame` は借用なので、ワーカースレッド内でコピーしてからコールバックに渡す
@@ -84,6 +88,7 @@ Windows (MSVC) への対応は 2026.2.0-canary.3 からなので、それ以降�
   - VP9 の L1T2 / L1T3 で temporalLayerId が周期どおりに出力されること (tests/test_vp9_svc.py と同じ観点)
   - VP9 の Profile 0 から 3 の configure
   - configure と異なる解像度のフレームを encode したときのスケーリング
+  - visible_rect が coded サイズより小さいフレームを encode したときに、visible_rect の領域が符号化されること
+  - 空の codec 文字列の設定と、上限を超える width / height の設定のエラー
   - flush で全フレームが出力されること
 - 0009 の実行基盤に移ることで変わる VideoEncoder / VideoDecoder の振る舞いを、0018 の「0009 から引き継ぐ作業」に種別付きで追記している
-- 既存の Python テストが引き続きすべて通る
