@@ -69,7 +69,7 @@ Windows (MSVC) への対応は 2026.2.0-canary.3 からなので、それ以降�
 - 着手前に、上記の機能追加と修正を libvpx-rs で行い、安定版としてリリースしておく
 - VideoEncoder / VideoDecoder は 0009 の実行基盤を使う
   - 0009 の実行基盤に移ることで、VideoEncoder / VideoDecoder の振る舞いも現行の C++ から変わる。現行の C++ は音声と異なり、encode / decode の失敗で error のコールバックを呼んで処理を続け、VideoDecoder は closed のときの reset をすでにエラーにしている
-  - 変わる振る舞いを現行の C++ (`src/bindings/video_encoder.cpp` / `video_decoder.cpp`) と比べて整理し、`[CHANGE]` / `[FIX]` の種別を付けて 0018 の「0009 から引き継ぐ作業」に追記する。本 issue で加える空の codec 文字列の TypeError と、width / height の上限による拒否も含める。現行の C++ は、空の codec では `is_config_supported` が supported を false にして返し、configure が `Invalid codec string` の ValueError になる。width / height は検査しないため、上限を超えても supported を true にして返す
+  - 変わる振る舞いを現行の C++ (`src/bindings/video_encoder.cpp` / `video_decoder.cpp`) と比べて整理し、`[CHANGE]` / `[FIX]` の種別を付けて 0018 の「0009 から引き継ぐ作業」に追記する。本 issue で加える空の codec 文字列の TypeError と、width / height の上限による拒否も含める。現行の C++ は、空の codec では `is_config_supported` が supported を false にして返し、configure が `Invalid codec string` の ValueError になる。VideoEncoder の `is_config_supported` は width / height を判定に使わないため、上限を超えても supported を false にしない
 - encode に渡されたフレームは、0008 の `scale_to_i420` で visible_rect の領域を切り出してから configure の width / height に合わせる
   - configure と比べるのは coded サイズではなく visible_rect の寸法とする。W3C WebCodecs の VideoEncoderConfig の width / height は、visible の寸法が異なるフレームのスケーリングを求めている。0008 の「振る舞いの基準」も、すべてのエンコーダーが visible_rect の領域を切り出すとしている
   - 0012 / 0014 / 0015 / 0016 のエンコーダーも同じ扱いにする
