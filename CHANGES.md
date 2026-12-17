@@ -43,7 +43,8 @@
   - scikit-build-core 1.0 で deprecated になる tool.scikit-build.metadata からの移行
   - @voluntas
 - [CHANGE] wheel をビルドする GitHub Actions のワークフローを push で実行しないようにする
-  - C++ の wheel のビルド、PyPI への公開、GitHub のリリースの作成は、workflow_dispatch で手動で実行したときだけ行う。リリースはタグを指定して手動で実行する
+  - C++ の wheel は workflow_dispatch で手動で実行したときだけビルドする
+  - PyPI への公開と GitHub のリリースの作成は、タグを指定して手動で実行したときだけ行う
   - @voluntas
 - [ADD] Python に依存しない Rust のコアクレート webcodecs_core を追加する
   - VideoFrame / AudioData / EncodedVideoChunk / EncodedAudioChunk と、ピクセルフォーマットや PlaneLayout / DOMRect / VideoColorSpace などの共通の型を実装する

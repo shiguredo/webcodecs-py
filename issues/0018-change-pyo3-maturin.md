@@ -58,7 +58,7 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 - sdist は現行と同じく作らない
 - `.github/workflows/wheel.yml` の `on` に `push` を戻す。0019 で C++ の wheel を push でビルドしないように外している
   - `paths-ignore` は `**.md` だけにする。外す前の `test/**` は存在しないディレクトリを指していた。Python のテスト (`tests/`) の変更でも wheel をビルドしてテストするため、`tests/**` も除外しない
-  - `on` の上にある、手動で実行したときだけビルドする旨のコメントを削除する
+  - 0019 で `on` の上に加えた 2 行のコメント (手動で実行したときだけビルドすることと、リリースの手順) を削除する
   - 0019 で `CHANGES.md` の `### misc` に追加した「wheel をビルドする GitHub Actions のワークフローを push で実行しないようにする」の `[CHANGE]` が、まだ `## develop` にあれば削除する。0019 と 0018 の間のリリースでリリース済みのバージョンの節に移っていれば、そのエントリは残し、`push` を戻すことを `## develop` に新しいエントリとして記載する
 
 ### 削除するもの
@@ -214,7 +214,7 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 - macOS / Ubuntu / Windows で `UV_NO_SYNC=1 uv run pytest --timeout=10` がすべて通る。free-threading の 3.14t を含む
 - `uv run ty check` が通る
 - `.github/workflows/wheel.yml` で全プラットフォームの wheel がビルドできる
-- `.github/workflows/wheel.yml` の `on` に `push` が戻り、`paths-ignore` が `**.md` だけになっていて、手動で実行したときだけビルドする旨のコメントが残っていない
+- `.github/workflows/wheel.yml` の `on` に `push` が戻り、`paths-ignore` が `**.md` だけになっていて、0019 で `on` の上に加えた 2 行のコメントが残っていない
 - リポジトリに C++ のソース、CMake、nanobind の設定が残っていない
 - THIRD_PARTY_LICENSES.md、docs/PYTHON_INTERFACE.md、CHANGES.md を更新している
 - 「0008 から引き継ぐ作業」がすべて済んでおり、tombi を含む `prek run --all-files` が通る
