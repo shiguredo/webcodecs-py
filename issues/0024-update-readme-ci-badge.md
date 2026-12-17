@@ -6,11 +6,11 @@
 - Model: Opus 5.5
 - Branch: feature/update-readme-ci-badge
 - Polished: {YYYY-MM-DD}
-- Deps-Closed: 0019
+- Deps-Closed: 0008, 0019
 
 ## 目的
 
-README.md の CI のバッジは wheel のワークフローの状態を表示している。0019 で wheel のワークフローを push で動かさないようにしたため、バッジは develop の最後の push での実行 (2026-12-16、失敗) を表示し続け、0018 で push を戻すまで変わらない。この間は、実際に push で動いている Rust のワークフローの状態を表示する。
+README.md の CI のバッジは wheel のワークフローの状態を表示している。0019 で wheel のワークフローを push で動かさないようにしたため、バッジは既定のブランチ (develop) の最後の実行 (2026-12-16 の push、失敗) を表示し続け、手動で実行しない限り 0018 で push を戻すまで変わらない。この間は、実際に push で動いている Rust のワークフローの状態を表示する。
 
 ## 現状
 
