@@ -38,7 +38,7 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 
 - PyO3 0.30 のバインディングクレートを `crates/` 配下に追加し、0008 の workspace に入れる。拡張モジュール名は現行と同じ `webcodecs.webcodecs_ext` とする
 - モジュールには `#[pymodule(gil_used = false)]` を明示する
-- `#[pyclass]` には Send + Sync が必要。コアクレートの型はワーカースレッドへのチャネルとアトミック型で状態を持つので、`frozen` で保持する
+- `#[pyclass]` には Send + Sync が必要。コアクレートの AudioEncoder / AudioDecoder はワーカースレッドへのチャネルと Mutex で状態を持ち、メソッドを `&self` で受けるので、`frozen` で保持する
 - コールバックのクロージャでは GIL を取得して Python の callable を呼ぶ。インタプリタの終了処理中に呼ばれても panic しないようにする
 - encode / decode / flush / reset / close は GIL を解放してから呼ぶ。コールバックで GIL を取得するワーカースレッドとデッドロックしないようにするため
 - numpy の ndarray は rust-numpy で受け渡す
@@ -189,13 +189,22 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
   - `[CHANGE]` Opus: bitrate_mode が "constant" のとき CBR でエンコードする。現行は bitrate_mode を見ずに常に VBR でエンコードする
   - `[CHANGE]` Opus: complexity が 10 を超える設定と packetlossperc が 100 を超える設定は、`is_config_supported` / configure が TypeError になる (W3C WebCodecs Opus Codec Registration の OpusEncoderConfig の有効性の判定)。現行は `is_config_supported` が opus の設定を見ずに supported を返し、configure は libopus が値を拒否したことを無視して、その値を使わずにエンコードする
   - `[CHANGE]` sample_rate または number_of_channels が 0 の設定は、AudioEncoder / AudioDecoder の `is_config_supported` / configure が TypeError になる (W3C WebCodecs の「valid AudioEncoderConfig」/「valid AudioDecoderConfig」)。現行は `is_config_supported` が supported を false にして返し、configure は RuntimeError になる
-  - `[CHANGE]` Opus: bitrate が 2^31 以上の設定は、libopus の上限のビットレートでエンコードする。現行は C の int に切り詰めた値を libopus に渡すため、切り詰めた後の値のビットレートになるか、0 以下の値として拒否されたことを無視して libopus の既定のビットレートになる
+  - `[CHANGE]` Opus: bitrate が 2^31 以上の設定は、libopus の上限のビットレートでエンコードする。現行は C の int に切り詰めた値を libopus に渡すため、切り詰めた後の値のビットレートになるか、0 以下の値として拒否されたことを無視して libopus の既定のビットレートになる (切り詰めた後の値が -1 (`OPUS_BITRATE_MAX`) になる場合だけは上限のビットレートになる)
+  - `[CHANGE]` unconfigured / closed のときの flush が InvalidStateError になる。現行は state を見ずに、キューが空になるまで待って戻る
+  - `[CHANGE]` flush の完了を待っている間に reset / close されると AbortError、encode / decode が失敗するとその失敗のエラーで flush が戻る。現行は例外を出さずに戻る
+  - `[CHANGE]` `on_output` / `on_error` / `on_dequeue` の差し替えは、差し替えより後に積んだ encode / decode に反映する。現行はすぐに差し替えるため、すでに積んだ encode / decode の output / dequeue も新しいコールバックに届く
+  - `[CHANGE]` `encode_queue_size` / `decode_queue_size` は、ワーカースレッドが encode / decode を取り出した時点で減る (W3C WebCodecs の encode() / decode() の手順どおり)。現行は処理を終えた後に減るため、処理中の 1 件を数える
+  - `[CHANGE]` Opus: 長さ 0 のチャンクの decode は、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は libopus がパケットの損失として扱い、補間した音声 (5760 フレーム) を出力する
   - `[CHANGE]` Opus: bitrate が 0 の設定には対応せず、`is_config_supported` は supported を false にし、configure は NotSupportedError になる。現行は libopus が 0 を拒否したことを無視し、libopus の既定のビットレートでエンコードする
   - `[CHANGE]` Opus: 設定とサンプルレートが異なる AudioData を encode すると、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は設定のサンプルレートの音声とみなしてエンコードする
   - `[FIX]` close 済みの AudioData の encode は、同期で TypeError になる。現行は close 済みの状態のままキューに積み、ワーカースレッドで F32 に変換するときの例外がスレッドの外へ出てプロセスが終了する
   - `[FIX]` Opus: 設定とチャンネル数が異なる AudioData を encode すると、error のコールバックが EncodingError で呼ばれ、state が closed になる。現行は設定のチャンネル数で読むため、AudioData のチャンネル数が少ないと AudioData の外を読む
 - OpusEncoderConfig の format と frame_duration はコアクレートが持たない。出力は常に Opus のパケット (format "opus") で、フレームの長さは常に 20ms とする。現行の C++ も受け取って無視している。PyO3 層で、"ogg" や 20000 以外の frame_duration を指定されたときに NotSupportedError にするか、受け取って無視するかを決め、変わる場合は `CHANGES.md` に記載する
-- AudioDecoder は W3C WebCodecs の [[key chunk required]] を持たず、configure / flush / reset の直後でも type が delta のチャンクを decode する。仕様は DataError にする。Opus の EncodedAudioChunk の type は常に key なので、docs/PYTHON_INTERFACE.md に仕様からの逸脱として記載する
+- AudioDecoder は W3C WebCodecs の [[key chunk required]] を持たず、configure / flush の直後でも type が delta のチャンクを decode する。仕様は DataError にする。Opus の EncodedAudioChunk の type は常に key なので、docs/PYTHON_INTERFACE.md に仕様からの逸脱として記載する
+- AudioDecoderConfig の description は Opus では使わない。W3C WebCodecs Opus Codec Registration は、description があればビットストリームを Ogg 形式とみなし、Identification Header の Pre-skip で [[priming samples to discard]] を初期化するとしている。docs/PYTHON_INTERFACE.md に仕様からの逸脱として記載する
+- 別スレッドから reset / close を呼んだとき、その直前に出力の判定を通った output が reset / close の後に 1 つ届くことがある。コアクレートは判定とコールバックの呼び出しの間にロックを保持しないため。PyO3 層ではコールバックが GIL を待つためこの間が広がり、Python から見えやすくなる。docs/PYTHON_INTERFACE.md に記載する
+- error のコールバックに渡す値を決める。現行の `.pyi` は `Callable[[str], None]` だが、音声の C++ は一度も呼ばない。コアクレートは `Error::Encoding` (encode / decode の失敗) と `Error::NotSupported` (configure の後にワーカースレッドでコーデックを作れなかった) を渡す。str にするか例外のインスタンスにするかを決め、`.pyi` を更新する
+- Python のコールバックが例外を出しても、PyO3 層のクロージャで panic させない。コアクレートはコールバックの panic でワーカースレッドを終わらせ、state を closed にして、その panic を Drop (または close) で呼び出し元に再開するため
 - PyO3 層の Drop では、GIL を解放してからコアクレートの型を Drop する。ワーカースレッドがコールバックで GIL を待っている間に、GIL を保持したまま join してデッドロックしないようにするため (0004 のデストラクタ経路)
 - 0004 のデストラクタ経路 (エンコーダーやデコーダーへの最後の参照を、コールバックの実行中に GIL を保持したスレッドから手放す) のデッドロックが起きないことを確認する Python テストを追加する
 
