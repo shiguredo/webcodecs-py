@@ -413,6 +413,10 @@ mod encode {
         let overflowing = sine_f32(48_000, 2, FRAMES_PER_PACKET_48K * 2, i64::MAX);
         let cases = [
             ("設定と異なるサンプリングレート", mismatched),
+            (
+                "設定と異なるチャンネル数",
+                sine_f32(48_000, 1, FRAMES_PER_PACKET_48K, 0),
+            ),
             ("F32 に変換できないフォーマット", unsupported_format),
             ("timestamp の桁あふれ", overflowing),
         ];

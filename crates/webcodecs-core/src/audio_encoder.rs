@@ -340,16 +340,18 @@ impl AudioEncoder {
 
     /// output のコールバックを差し替える
     ///
-    /// 差し替えより後に呼んだ encode から反映する。差し替えより前に積んだ encode の output は、差し替えの後に
-    /// 起きる場合も差し替え前のコールバックに届く。ワーカースレッドが終わった後は何もしない。
+    /// コールバックは、きっかけになった呼び出し (configure / encode / flush / reset / close) の時点で設定されていたものが
+    /// 呼ばれる。差し替えより前の呼び出しがきっかけのものは、差し替えの後に起きる場合も差し替え前のコールバックに
+    /// 届く。ワーカースレッドが終わった後は何もしない。
     pub fn on_output(&self, output: impl FnMut(EncodedAudioChunk) + Send + 'static) {
         self.runtime.set_output(Box::new(output));
     }
 
     /// error のコールバックを差し替える
     ///
-    /// 差し替えより後に呼んだ encode から反映する。差し替えより前に積んだ encode の失敗は、差し替えの後に
-    /// 起きる場合も差し替え前のコールバックに届く。ワーカースレッドが終わった後は何もしない。
+    /// コールバックは、きっかけになった呼び出し (configure / encode / flush / reset / close) の時点で設定されていたものが
+    /// 呼ばれる。差し替えより前の呼び出しがきっかけのものは、差し替えの後に起きる場合も差し替え前のコールバックに
+    /// 届く。ワーカースレッドが終わった後は何もしない。
     pub fn on_error(&self, error: impl FnMut(Error) + Send + 'static) {
         self.runtime.set_error(Box::new(error));
     }
@@ -359,15 +361,18 @@ impl AudioEncoder {
     /// ワーカースレッドがエンコードをキューから取り出したときと、reset / close / エラーで空でないキューを
     /// 捨てたときに 1 回ずつ呼ばれる。W3C WebCodecs の AudioEncoder.ondequeue に対応する。
     ///
-    /// 差し替えより後に呼んだ encode から反映する。差し替えより前に積んだ encode の dequeue は、差し替えの後に
-    /// 起きる場合も差し替え前のコールバックに届く。ワーカースレッドが終わった後は何もしない。
+    /// コールバックは、きっかけになった呼び出し (configure / encode / flush / reset / close) の時点で設定されていたものが
+    /// 呼ばれる。差し替えより前の呼び出しがきっかけのものは、差し替えの後に起きる場合も差し替え前のコールバックに
+    /// 届く。ワーカースレッドが終わった後は何もしない。
+    /// 取り出したときの dequeue は encode、reset / close で捨てたときの dequeue は reset / close、失敗で捨てたときの
+    /// dequeue は失敗した encode がきっかけになる。
     pub fn on_dequeue(&self, dequeue: impl FnMut() + Send + 'static) {
         self.runtime.set_dequeue(Some(Box::new(dequeue)));
     }
 
     /// dequeue のコールバックを外す
     ///
-    /// 外す前に積んだ encode の dequeue は、外した後に起きる場合も呼ばれる。
+    /// 外す前の呼び出しがきっかけの dequeue は、外した後に起きる場合も呼ばれる。
     pub fn clear_on_dequeue(&self) {
         self.runtime.set_dequeue(None);
     }

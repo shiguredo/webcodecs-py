@@ -279,12 +279,15 @@ fn flush_waiting_for_invalid_packet_fails() {
     // error のコールバックが戻った後に、そのコールバックに渡したものと同じ種類で同じメッセージのエラーで戻る
     let mut callback_error = None;
     let error = retry_until_flush_waited(|delay| {
-        let (decoder, _outputs, _errors) = decoder_with_collectors();
-        let decoder = Arc::new(decoder);
         // error のコールバックは、値を送る前に止まる。flush の待ちをコールバックより先に解く実装なら、flush は
-        // コールバックが値を送る前に戻る
+        // コールバックが値を送る前に戻る。
+        // 受信側はデコーダーより先に宣言し、後に捨てる。flush が待たずに戻ってやり直す回では、コールバックが
+        // 止まっている間にこのクロージャを抜け、デコーダーの Drop がワーカースレッドを join する。受信側を先に
+        // 捨てると、その後にコールバックが送れずに panic する
         let errors = Collector::new();
         let error_sender = errors.sender.clone();
+        let (decoder, _outputs, _errors) = decoder_with_collectors();
+        let decoder = Arc::new(decoder);
         decoder.on_error(move |error| {
             thread::sleep(Duration::from_millis(100));
             error_sender

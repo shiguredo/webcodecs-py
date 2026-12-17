@@ -399,8 +399,9 @@ impl<C, I, O> CodecRuntime<C, I, O> {
 
     /// output のコールバックを差し替える
     ///
-    /// 差し替えより後に積んだ処理の output に反映する。差し替えより前に積んだ処理の output は、差し替えの後に
-    /// 出る場合も差し替え前のコールバックに届く。ワーカースレッドが終わった後は何もしない。
+    /// 差し替えはメッセージの順に反映する。コールバックは、きっかけになったメッセージ (Configure / Process / Flush /
+    /// Reset / Close) を処理する時点のものが呼ばれる。差し替えより前に送ったメッセージがきっかけのものは、差し替えの
+    /// 後に起きる場合も差し替え前のコールバックに届く。ワーカースレッドが終わった後は何もしない。
     pub(crate) fn set_output(&self, output: OutputCallback<O>) {
         self.send_callback(Message::SetOutput(output));
     }
@@ -629,7 +630,7 @@ fn worker_loop<C, I, O, K>(
     // - PanicGuard を codec より後に宣言するため、codec の Drop より先に closed にして flush の待ちを解く
     let mut codec: Option<K> = None;
     let _panic_guard = PanicGuard { shared };
-    // API 側の送信側がすべて捨てられたら (Close を送れずに Drop された場合も) 終わる
+    // close / Drop は Close を送るため、通常は Close で終わる。API 側の送信側がすべて捨てられた場合も終わる
     for message in receiver.iter() {
         let failure = match message {
             Message::SetOutput(output) => {
