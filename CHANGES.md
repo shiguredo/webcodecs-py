@@ -42,6 +42,9 @@
 - [CHANGE] バージョン取得を [[tool.dynamic-metadata]] に移行する
   - scikit-build-core 1.0 で deprecated になる tool.scikit-build.metadata からの移行
   - @voluntas
+- [CHANGE] wheel をビルドする GitHub Actions のワークフローを push で実行しないようにする
+  - C++ の wheel は workflow_dispatch で手動で実行したときだけビルドする
+  - @voluntas
 - [ADD] Python に依存しない Rust のコアクレート webcodecs_core を追加する
   - VideoFrame / AudioData / EncodedVideoChunk / EncodedAudioChunk と、ピクセルフォーマットや PlaneLayout / DOMRect / VideoColorSpace などの共通の型を実装する
   - エンコーダー向けに I420 / NV12 への変換と、I420 を経由したバイリニアのスケーリングを実装する
