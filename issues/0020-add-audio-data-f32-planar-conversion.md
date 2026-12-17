@@ -37,4 +37,5 @@ W3C WebCodecs の AudioData の copyTo は、どのサンプルフォーマッ�
 - 8 つのサンプルフォーマットのすべてから f32-planar への `copy_to` が成功し、値が参照実装と一致することを PBT で検証している
 - f32-planar 以外への未対応の変換が `Error::NotSupported` になることを単体テストで検証している
 - `AudioData::copy_to` の doc に f32-planar への変換の逸脱の記述が残っていない
+- 0018 の CHANGES.md への記載に、f32-planar への変換の `[ADD]` を追記している
 - `cargo test` が `.github/workflows/rust.yml` の全 runner で通る
