@@ -27,15 +27,17 @@ W3C WebCodecs の AudioData の copyTo は、どのサンプルフォーマッ�
   - インターリーブからは、plane_index のチャンネルのサンプルを取り出して変換する
   - 整数から浮動小数点への変換の係数は、仕様の Audio Sample Format の定義と、既存の S16 から F32 の変換 (32767 で割る) との整合を polish で確定させる
 - f32-planar 以外への変換 (S16 と F32 の相互変換を除く) は、引き続き `Error::NotSupported` にする
-- `AudioData::convert_format` に f32-planar への変換を加えるかは、エンコーダーの入力の変換で必要になるかを 0009 / 0010 の実装と照らして決める
+- `AudioData::convert_format` には f32-planar への変換を加えない。エンコーダーの入力の変換で必要になった場合は、その issue (0009 / 0010 など) で加える
 - 変換の性質は PBT で検証する (各フォーマットのサンプルを f32-planar に変換した値が、参照実装で計算した値と一致する)
 - `AudioData::copy_to` の doc から仕様からの逸脱の記述を削除する
-- Python に公開した時点で利用者に見える変化になるため、0018 の CHANGES.md への記載に `[ADD]` として加える
+- Python に公開した時点で利用者に見える変化になるため、`CHANGES.md` に `[ADD]` として記載する
+  - 0018 がまだ closed でなければ、0018 に「### 0020 から引き継ぐ作業」を設けて、`CHANGES.md` の `## develop` に記載する `[ADD]` を書く
+  - 0018 がすでに closed なら、`CHANGES.md` の `## develop` に直接 `[ADD]` を書く
 
 ## 完了条件
 
 - 8 つのサンプルフォーマットのすべてから f32-planar への `copy_to` が成功し、値が参照実装と一致することを PBT で検証している
 - f32-planar 以外への未対応の変換が `Error::NotSupported` になることを単体テストで検証している
 - `AudioData::copy_to` の doc に f32-planar への変換の逸脱の記述が残っていない
-- 0018 の CHANGES.md への記載に、f32-planar への変換の `[ADD]` を追記している
+- 設計方針のとおり、0018 の「### 0020 から引き継ぐ作業」または `CHANGES.md` の `## develop` に、f32-planar への変換の `[ADD]` を書いている
 - `cargo test` が `.github/workflows/rust.yml` の全 runner で通る
