@@ -50,13 +50,16 @@ hooks = [
     always_run = true,
     priority = 20,
   },
+  # cargo のフックは .rs のほかに、Cargo.toml / Cargo.lock / rust-toolchain.toml だけの変更でも動かす。
+  # 依存やツールチェーンの更新でビルドや lint が壊れたことにコミットや push の時点で気付くため。
+  # types と files は AND で絞り込まれ、rust-toolchain.toml を拾う種別もないため、types は使わず files だけで指定する
   # --all でワークスペース全体を対象にし、--check で書き換えずに未フォーマットを検出だけする
   {
     id = "cargo-fmt",
     name = "cargo fmt",
     language = "system",
     entry = "cargo fmt --all -- --check",
-    types = ["rust"],
+    files = { glob = ["**/*.rs", "**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] },
     pass_filenames = false,
     priority = 0,
   },
@@ -66,7 +69,7 @@ hooks = [
     name = "cargo clippy",
     language = "system",
     entry = "cargo clippy --all-targets -- -D warnings",
-    types = ["rust"],
+    files = { glob = ["**/*.rs", "**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] },
     pass_filenames = false,
     priority = 10,
   },
@@ -76,7 +79,7 @@ hooks = [
     name = "cargo test",
     language = "system",
     entry = "cargo test",
-    types = ["rust"],
+    files = { glob = ["**/*.rs", "**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] },
     pass_filenames = false,
     stages = ["pre-push"],
     priority = 20,
