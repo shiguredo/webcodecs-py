@@ -20,11 +20,11 @@ README.md の CI のバッジは wheel のワークフローの状態を表示�
 
 ## 設計方針
 
-- `Actions status` のバッジを `workflows/rust/badge.svg` に替える
-- 0018 に、wheel の `push` を戻すときにバッジを wheel のワークフローに戻すか、両方を表示するかを決めることを追記する。0018 の `Deps-Open:` に 0024 を加える
+- `Actions status` のバッジを Rust のワークフローの状態に替える。URL はワークフローの `name` ではなくファイル名で指す形式 (`actions/workflows/rust.yml/badge.svg`) にし、リンク先もそのワークフローの実行一覧 (`actions/workflows/rust.yml`) にする
+- 0018 の「## 設計方針」と「## 完了条件」に、wheel の `push` を戻すときに wheel のワークフローのバッジを Rust のバッジと並べて加えることを追記する。0018 の後は両方のワークフローが push で動くため、両方を表示する。0018 の `Deps-Open:` に 0024 を加える
 - README.md の変更なので `CHANGES.md` には記載しない (`.md` の変更は変更履歴に反映しない規約)
 
 ## 完了条件
 
 - README.md のバッジが Rust のワークフローの状態を表示している
-- 0018 にバッジの扱いが書かれ、`Deps-Open:` に 0024 がある
+- 0018 の「## 設計方針」と「## 完了条件」にバッジの扱いが書かれ、`Deps-Open:` に 0024 がある
