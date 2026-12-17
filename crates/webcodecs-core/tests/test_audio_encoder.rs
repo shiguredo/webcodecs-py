@@ -435,7 +435,7 @@ mod encode {
             assert_eq!(
                 encoder.encode_queue_size(),
                 0,
-                "キューのサイズが 0 になること"
+                "失敗した後のキューのサイズが 0 であること"
             );
             // closed になった後の flush はすぐ InvalidState で戻る
             assert!(matches!(encoder.flush(), Err(Error::InvalidState(_))));
@@ -501,7 +501,7 @@ mod encode {
         );
         assert!(
             events.drain().is_empty(),
-            "2 パケット目は失敗するため、output は 1 パケット目だけであること"
+            "reset の後の世代では、reset 前に積んだ encode の 2 パケット目の output を出さないこと"
         );
     }
 }
@@ -889,7 +889,8 @@ mod callbacks {
 
     #[test]
     fn callback_replacement_applies_to_later_outputs() {
-        // on_output / on_dequeue / clear_on_dequeue の差し替えは、差し替え以降の output / dequeue に反映される
+        // on_output / on_dequeue / clear_on_dequeue の差し替えは、差し替えより後に積んだ encode の output / dequeue に
+        // 反映される
         let (encoder, first_outputs, _errors) = encoder_with_collectors();
         let first_dequeues = Collector::new();
         let first_dequeue_sender = first_dequeues.sender.clone();
@@ -954,6 +955,122 @@ mod callbacks {
     }
 
     #[test]
+    fn callback_replacement_does_not_apply_to_queued_encodes() {
+        // 積んだ encode をワーカースレッドが処理している間に on_output で差し替えても、その encode の output は
+        // 差し替え前のコールバックに届く。差し替えより後に積んだ encode の output だけが新しいコールバックに届く
+        let (encoder, first_outputs, errors) = encoder_with_collectors();
+        let (dequeues, gate_sender) = block_first_dequeue(|callback| encoder.on_dequeue(callback));
+        encoder
+            .configure(opus_encoder_config(48_000, 2))
+            .expect("configure できること");
+        encoder
+            .encode(&sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 0))
+            .expect("encode を積めること");
+        // ワーカースレッドは 1 つ目の encode を取り出したところで止まっている
+        dequeues.recv("1 つ目の encode の dequeue");
+        let second_outputs = Collector::new();
+        let second_output_sender = second_outputs.sender.clone();
+        encoder.on_output(move |chunk| {
+            second_output_sender
+                .send(chunk)
+                .expect("テストのスレッドが受信側を持っていること");
+        });
+        encoder
+            .encode(&sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 1_000_000))
+            .expect("encode を積めること");
+        gate_sender
+            .send(())
+            .expect("ワーカースレッドが待っていること");
+        encoder.flush().expect("flush が成功すること");
+
+        let first: Vec<i64> = first_outputs
+            .drain()
+            .iter()
+            .map(EncodedAudioChunk::timestamp)
+            .collect();
+        let second: Vec<i64> = second_outputs
+            .drain()
+            .iter()
+            .map(EncodedAudioChunk::timestamp)
+            .collect();
+        assert_eq!(
+            first,
+            vec![0],
+            "差し替え前に積んだ encode の output は差し替え前のコールバックに届くこと"
+        );
+        assert_eq!(
+            second,
+            vec![1_000_000],
+            "差し替え後に積んだ encode の output は新しいコールバックに届くこと"
+        );
+        errors.assert_empty("error のコールバック");
+    }
+
+    #[test]
+    fn close_resumes_callback_panic() {
+        // close が state を closed にしてからワーカースレッドが終わるまでの間にコールバックが panic すると、
+        // close を呼んだスレッドでその panic を再開する。ここでは close が空でないキューを捨てたときの
+        // dequeue のコールバックを panic させる
+        let (encoder, _outputs, _errors) = encoder_with_collectors();
+        let (gate_sender, gate_receiver) = mpsc::channel::<()>();
+        let (dequeue_sender, dequeue_receiver) = mpsc::channel::<()>();
+        let mut calls = 0;
+        encoder.on_dequeue(move || {
+            calls += 1;
+            if calls == 1 {
+                dequeue_sender
+                    .send(())
+                    .expect("テストのスレッドが受信側を持っていること");
+                gate_receiver
+                    .recv_timeout(WAIT)
+                    .expect("テストのスレッドがワーカースレッドを再開させること");
+            } else {
+                panic!("close による dequeue で panic する");
+            }
+        });
+        encoder
+            .configure(opus_encoder_config(48_000, 2))
+            .expect("configure できること");
+        encoder
+            .encode(&sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 0))
+            .expect("encode を積めること");
+        dequeue_receiver
+            .recv_timeout(WAIT)
+            .expect("1 つ目の encode の dequeue が呼ばれること");
+        // 2 つ目の encode はキューに残り、close はそれを捨てて dequeue のコールバックを呼ぶ
+        encoder
+            .encode(&sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 1_000_000))
+            .expect("encode を積めること");
+        let encoder = Arc::new(encoder);
+        let closer = {
+            let encoder = Arc::clone(&encoder);
+            thread::spawn(move || encoder.close())
+        };
+        // close が state を closed にしてから、ワーカースレッドを再開させる
+        let deadline = Instant::now() + WAIT;
+        while encoder.state() != CodecState::Closed {
+            assert!(
+                Instant::now() < deadline,
+                "close が state を closed にすること"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+        gate_sender
+            .send(())
+            .expect("ワーカースレッドが待っていること");
+        // join の結果は WAIT を上限に待つ
+        let deadline = Instant::now() + WAIT;
+        while !closer.is_finished() {
+            assert!(Instant::now() < deadline, "close が戻ること");
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(
+            closer.join().is_err(),
+            "ワーカースレッドの panic が close を呼んだスレッドで再開されること"
+        );
+    }
+
+    #[test]
     fn error_callback_replacement_applies_to_later_errors() {
         // on_error の差し替えは、差し替え以降に起きた失敗の error のコールバックに反映される
         let (encoder, _outputs, first_errors) = encoder_with_collectors();
@@ -987,20 +1104,25 @@ mod callbacks {
         // output のコールバックの中から encode / flush / reset / configure / close を呼んでもデッドロックしない。
         // flush は自分自身の完了を待つことになるため InvalidState を返す
         let events = Collector::<(&'static str, Result<(), Error>)>::new();
+        // close を呼んだ output のチャンクの timestamp
+        let close_timestamps = Collector::<i64>::new();
+        let close_timestamp_sender = close_timestamps.sender.clone();
         let slot: Arc<Mutex<Weak<AudioEncoder>>> = Arc::new(Mutex::new(Weak::new()));
         let event_sender = events.sender.clone();
         let weak_slot = Arc::clone(&slot);
         let mut outputs = 0;
         let strong = Arc::new(
             AudioEncoder::new(
-                move |_chunk| {
+                move |chunk: EncodedAudioChunk| {
                     outputs += 1;
                     let encoder = weak_slot
                         .lock()
                         .expect("テストの Mutex が poison していないこと")
                         .upgrade()
                         .expect("テストのスレッドがエンコーダーを持っていること");
-                    let data = sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 0);
+                    // reset の前に積む encode と後に積む encode は、timestamp で区別する
+                    let before_reset = sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 1_000_000);
+                    let after_reset = sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 2_000_000);
                     let send = |name, result| {
                         event_sender
                             .send((name, result))
@@ -1008,14 +1130,17 @@ mod callbacks {
                     };
                     if outputs == 1 {
                         send("flush", encoder.flush());
-                        send("encode", encoder.encode(&data));
+                        send("encode", encoder.encode(&before_reset));
                         send("reset", encoder.reset());
                         send(
                             "configure",
                             encoder.configure(opus_encoder_config(48_000, 2)),
                         );
-                        send("encode after reset", encoder.encode(&data));
+                        send("encode after reset", encoder.encode(&after_reset));
                     } else {
+                        close_timestamp_sender
+                            .send(chunk.timestamp())
+                            .expect("テストのスレッドが受信側を持っていること");
                         send("close", encoder.close());
                     }
                 },
@@ -1048,6 +1173,11 @@ mod callbacks {
         let (name, result) = events.recv("2 回目の output での close");
         assert_eq!(name, "close");
         result.expect("コールバックの中の close が成功すること");
+        assert_eq!(
+            close_timestamps.recv("close を呼んだ output の timestamp"),
+            2_000_000,
+            "reset 後に積んだ encode の output で close が呼ばれること"
+        );
         assert_eq!(strong.state(), CodecState::Closed);
         // ワーカースレッドで呼んだ close は join しないが、Drop で join できる
         drop(strong);
@@ -1216,4 +1346,13 @@ mod callbacks {
         }
         panic!("flush の待ちが一度も panic の前に登録されなかった");
     }
+}
+
+#[test]
+fn types_are_send_and_sync() {
+    // PyO3 の frozen なクラスとして保持し、複数のスレッドから呼べるよう Send + Sync であること
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<AudioEncoder>();
+    assert_send_sync::<AudioEncoderConfig>();
+    assert_send_sync::<OpusEncoderConfig>();
 }

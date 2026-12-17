@@ -72,8 +72,9 @@ fn opus_encode_decode_round_trip() -> noprop::TestResult {
     let s16_inputs = Cell::new(0usize);
     // ステレオ: p = 1/2
     let stereo_inputs = Cell::new(0usize);
-    // 音声の中身を確かめるケース (2 パケット分以上): 乱数側は 1..=6 パケット分から選ぶため 5/6 を超え、
-    // p ≥ 2/3 × 5/6 = 5/9。(4/9)^256 は無視できる
+    // 音声の中身を確かめるケース (2 パケット分以上): 境界値側は 6 個のうち max_frames - 1 / max_frames の 2 個で
+    // 1/3 × 2/6 = 1/9、乱数側は 1..=6 パケット分から一様に選んで 2 パケット分以上になるのが約 2/3 で
+    // 2/3 × 2/3 = 4/9。合わせて p ≈ 5/9。(4/9)^256 は無視できる
     let energy_checks = Cell::new(0usize);
     let mut runner = noprop::Runner::new(seed);
     runner.run(256, |ctx| {

@@ -40,6 +40,8 @@ pub(crate) type Emit<'a, O> = &'a mut dyn FnMut(O);
 ///
 /// `C` は設定、`I` は入力、`O` は出力、`K` はコーデックのインスタンスの型。
 /// どの関数もワーカースレッドで呼ばれ、`K` はワーカースレッドの外へ出ないため `Send` を要求しない。
+/// 返したエラーは、[`Error::NotSupported`] と [`Error::Encoding`] 以外を Encoding にそろえてから、error のコールバックと
+/// flush に渡す。
 pub(crate) struct CodecFunctions<C, I, O, K> {
     /// 設定からコーデックのインスタンスを作る。対応していない場合は [`Error::NotSupported`] を返す
     pub(crate) create: fn(&C) -> Result<K, Error>,
@@ -69,7 +71,7 @@ struct Shared {
     state: CodecState,
     /// 世代番号
     ///
-    /// reset / close と、失敗による Close のたびに進める。メッセージと output は送ったときの世代番号を持ち、
+    /// reset / close / Drop と、失敗による Close と、ワーカースレッドの panic のたびに進める。メッセージと output は送ったときの世代番号を持ち、
     /// ワーカースレッドは現在の世代番号と異なるものを捨てる。
     /// 処理の途中で reset / close された場合は、output を出す直前の判定より後の output を出さない。
     /// 判定とコールバックの呼び出しの間はロックを保持しないため、reset / close と同時に判定を通った output は
@@ -89,10 +91,18 @@ impl Shared {
     /// キューのサイズを 0 にし、保留中の flush の待ちを取り出して返す。
     /// 戻り値の bool は、0 にする前のサイズが 1 以上だったか (dequeue のコールバックを呼ぶか)。
     fn discard_pending(&mut self) -> (bool, Vec<(u64, Sender<FlushOutcome>)>) {
+        let dequeue = self.discard_queue();
+        (dequeue, std::mem::take(&mut self.flushes))
+    }
+
+    /// 保留中の flush の待ちを残したまま、キューのサイズを 0 にして次の世代に進める
+    ///
+    /// 戻り値は、0 にする前のサイズが 1 以上だったか (dequeue のコールバックを呼ぶか)。
+    fn discard_queue(&mut self) -> bool {
         self.generation += 1;
         let dequeue = self.queue_size > 0;
         self.queue_size = 0;
-        (dequeue, std::mem::take(&mut self.flushes))
+        dequeue
     }
 }
 
@@ -211,8 +221,8 @@ impl<C, I, O> CodecRuntime<C, I, O> {
 
     /// ワーカースレッドにメッセージを送る
     ///
-    /// ワーカースレッドは close またはエラーによる Close で state を closed にしてから終わるため、
-    /// closed でないときに送れない場合は、ワーカースレッドが panic で終わっている。
+    /// ワーカースレッドは close、エラーによる Close、panic のどれでも state を closed にしてから受信側を捨てるため、
+    /// ロックを保持して closed でないことを確かめてから送る場合は失敗しない。失敗した場合は InvalidState を返す。
     fn send(&self, message: Message<C, I, O>) -> Result<(), Error> {
         self.sender
             .send(message)
@@ -284,7 +294,8 @@ impl<C, I, O> CodecRuntime<C, I, O> {
     /// - configured でない、またはコールバックの中 (ワーカースレッド) から呼んだ: [`Error::InvalidState`]
     /// - 待っている間に reset / close された: [`Error::Aborted`]
     /// - 待っている間にエンコードやデコードが失敗した、またはコーデックを作れなかった: error のコールバックに渡した
-    ///   ものと同じ種類のエラー ([`Error::Encoding`] / [`Error::NotSupported`])
+    ///   ものと同じ種類で同じメッセージのエラー ([`Error::Encoding`] / [`Error::NotSupported`])。error のコールバックが
+    ///   戻った後に返す
     /// - 待っている間にコールバックやコーデックの処理が panic した: [`Error::InvalidState`]
     pub(crate) fn flush(&self) -> Result<(), Error> {
         // ワーカースレッドで待つと、自分自身が処理するはずの flush を待ち続けるため
@@ -394,11 +405,15 @@ impl<C, I, O> CodecRuntime<C, I, O> {
     }
 
     /// error のコールバックを差し替える
+    ///
+    /// 反映のされ方は [`CodecRuntime::set_output`] と同じ。
     pub(crate) fn set_error(&self, error: ErrorCallback) {
         self.send_callback(Message::SetError(error));
     }
 
     /// dequeue のコールバックを差し替える。`None` で呼ばないようにする
+    ///
+    /// 反映のされ方は [`CodecRuntime::set_output`] と同じ。
     pub(crate) fn set_dequeue(&self, dequeue: Option<DequeueCallback>) {
         self.send_callback(Message::SetDequeue(dequeue));
     }
@@ -530,30 +545,42 @@ fn complete_flush(shared: &Mutex<Shared>, id: u64) {
     }
 }
 
-/// ワーカースレッドで起きたエラーを、error のコールバックと flush に渡す種類にそろえる
+/// error のコールバックと flush に渡す、ワーカースレッドで起きたエラー
 ///
-/// コーデックを作れなかった [`Error::NotSupported`] はそのまま返し、それ以外はエンコードやデコードの失敗として
-/// [`Error::Encoding`] にする。error のコールバックと flush に同じ種類のエラーを渡すため、[`Error`] を複製する
-/// 代わりにメッセージを持つ 2 つの variant にそろえる。
-fn worker_error(error: Error) -> Error {
-    match error {
-        Error::NotSupported(_) | Error::Encoding(_) => error,
-        other => Error::Encoding(other.to_string()),
-    }
+/// [`Error::NotSupported`] と [`Error::Encoding`] はそのまま保ち、それ以外はエンコードやデコードの失敗として
+/// Encoding にそろえる。error のコールバックと flush に同じ種類で同じメッセージのエラーを渡すため、
+/// [`Error`] を複製する代わりにメッセージを持つ 2 種類に限る。
+enum WorkerError {
+    /// コーデックを作れなかった
+    NotSupported(String),
+    /// エンコードやデコードに失敗した
+    Encoding(String),
 }
 
-/// [`worker_error`] でそろえたエラーを複製する
-fn copy_worker_error(error: &Error) -> Error {
-    match error {
-        Error::NotSupported(message) => Error::NotSupported(message.clone()),
-        other => Error::Encoding(other.to_string()),
+impl WorkerError {
+    /// ワーカースレッドで起きたエラーを 2 種類にそろえる
+    fn new(error: Error) -> Self {
+        match error {
+            Error::NotSupported(message) => Self::NotSupported(message),
+            Error::Encoding(message) => Self::Encoding(message),
+            other => Self::Encoding(other.to_string()),
+        }
+    }
+
+    /// 同じ種類と同じメッセージの [`Error`] を作る
+    fn to_error(&self) -> Error {
+        match self {
+            Self::NotSupported(message) => Error::NotSupported(message.clone()),
+            Self::Encoding(message) => Error::Encoding(message.clone()),
+        }
     }
 }
 
 /// ワーカースレッドで起きたエラーで Close に相当する処理を行う
 ///
-/// `generation` が現在の世代なら、state を closed にし、保留中の処理を捨て、flush の待ちを [`worker_error`] で
-/// そろえた同じ種類のエラーで解いてから、error のコールバックを呼ぶ。0 にする前のキューのサイズが 1 以上なら、その後に dequeue のコールバックを呼ぶ。
+/// `generation` が現在の世代なら、state を closed にして保留中の処理を捨て、error のコールバックを呼んでから、
+/// flush の待ちを同じ種類で同じメッセージのエラー ([`WorkerError`] でそろえたもの) で解く。0 にする前の
+/// キューのサイズが 1 以上なら、最後に dequeue のコールバックを呼ぶ。
 /// ワーカースレッドを終えるべきなら true を返す。古い世代 (reset / close 済み) の失敗なら何もせず false を返す。
 fn close_with_error<O>(
     shared: &Mutex<Shared>,
@@ -561,17 +588,24 @@ fn close_with_error<O>(
     error: Error,
     callbacks: &mut Callbacks<O>,
 ) -> bool {
-    let (dequeue, flushes) = {
+    let dequeue = {
         let mut shared = lock_shared(shared);
         if shared.generation != generation {
             return false;
         }
         shared.state = CodecState::Closed;
-        shared.discard_pending()
+        shared.discard_queue()
     };
-    let error = worker_error(error);
-    resolve_flushes(flushes, || FlushOutcome::Failed(copy_worker_error(&error)));
-    (callbacks.error)(error);
+    // 根拠: W3C WebCodecs の Close AudioEncoder / Close AudioDecoder は、Reset で flush の promise を reject してから
+    // [[error callback]] を呼ぶ。reject の処理はマイクロタスクで後から走り、dequeue イベントは別のタスクで発火するため、
+    // 利用者からは error のコールバック、flush の失敗、dequeue の順に見える。同じ順に見えるよう、error のコールバックを
+    // 呼び終えてから flush の待ちを解く。closed にした後は flush の待ちが登録されず、reset / close も
+    // InvalidState で戻るため、コールバックの間に待ちが増えたり解かれたりはしない。コールバックが panic した場合は
+    // PanicGuard が待ちを解く
+    let error = WorkerError::new(error);
+    (callbacks.error)(error.to_error());
+    let flushes = std::mem::take(&mut lock_shared(shared).flushes);
+    resolve_flushes(flushes, || FlushOutcome::Failed(error.to_error()));
     if dequeue {
         callbacks.call_dequeue();
     }
@@ -587,10 +621,13 @@ fn worker_loop<C, I, O, K>(
     mut callbacks: Callbacks<O>,
     functions: &CodecFunctions<C, I, O, K>,
 ) {
-    let _panic_guard = PanicGuard { shared };
+    // panic の巻き戻しでは、後に宣言した変数から捨て、引数の受信側はその後に捨てる。PanicGuard を codec より後に
+    // 宣言し、受信側を借りて回すことで、PanicGuard が state を closed にするまでは受信側が残り、
+    // 「closed でないのにメッセージを送れない」間をなくす
     let mut codec: Option<K> = None;
+    let _panic_guard = PanicGuard { shared };
     // API 側の送信側がすべて捨てられたら (Close を送れずに Drop された場合も) 終わる
-    for message in receiver {
+    for message in receiver.iter() {
         let failure = match message {
             Message::SetOutput(output) => {
                 callbacks.output = output;

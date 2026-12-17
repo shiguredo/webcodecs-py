@@ -296,6 +296,9 @@ impl AudioEncoder {
     /// - 待っている間にエンコードが失敗した: [`Error::Encoding`]
     /// - 待っている間にコーデックを作れなかった: [`Error::NotSupported`]
     /// - 待っている間にコールバックが panic した: [`Error::InvalidState`]
+    ///
+    /// 失敗やコーデックを作れなかったことで戻る場合は、error のコールバックが戻った後に、そのコールバックに
+    /// 渡したものと同じ種類で同じメッセージのエラーを返す。
     pub fn flush(&self) -> Result<(), Error> {
         self.runtime.flush()
     }
@@ -337,13 +340,16 @@ impl AudioEncoder {
 
     /// output のコールバックを差し替える
     ///
-    /// 差し替えより後に積んだ処理の output に反映する。差し替えより前に積んだ処理の output は、差し替えの後に
-    /// 出る場合も差し替え前のコールバックに届く。
+    /// 差し替えはメッセージの順に反映する。差し替えより前に積んだ処理の output は、差し替えの後に起きる場合も
+    /// 差し替え前のコールバックに届く。ワーカースレッドが終わった後は何もしない。
     pub fn on_output(&self, output: impl FnMut(EncodedAudioChunk) + Send + 'static) {
         self.runtime.set_output(Box::new(output));
     }
 
     /// error のコールバックを差し替える
+    ///
+    /// 差し替えはメッセージの順に反映する。差し替えより前に積んだ処理の失敗は、差し替えの後に起きる場合も
+    /// 差し替え前のコールバックに届く。ワーカースレッドが終わった後は何もしない。
     pub fn on_error(&self, error: impl FnMut(Error) + Send + 'static) {
         self.runtime.set_error(Box::new(error));
     }
@@ -352,6 +358,9 @@ impl AudioEncoder {
     ///
     /// ワーカースレッドがエンコードをキューから取り出したときと、reset / close / エラーで空でないキューを
     /// 捨てたときに 1 回ずつ呼ばれる。W3C WebCodecs の AudioEncoder.ondequeue に対応する。
+    ///
+    /// 差し替えはメッセージの順に反映する。差し替えより前に積んだ処理の dequeue は、差し替えの後に起きる場合も
+    /// 差し替え前のコールバックに届く。ワーカースレッドが終わった後は何もしない。
     pub fn on_dequeue(&self, dequeue: impl FnMut() + Send + 'static) {
         self.runtime.set_dequeue(Some(Box::new(dequeue)));
     }

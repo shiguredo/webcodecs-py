@@ -275,7 +275,8 @@ fn invalid_packet_closes_the_decoder() {
 #[test]
 fn flush_waiting_for_invalid_packet_fails() {
     // ワーカースレッドが不正なパケットを処理する前から待っていた flush は、デコードの失敗で closed になると
-    // error のコールバックに渡したものと同じ Encoding で戻る
+    // error のコールバックに渡したものと同じ種類で同じメッセージのエラーで戻る
+    let mut callback_error = None;
     let error = retry_until_flush_waited(|delay| {
         let (decoder, _outputs, errors) = decoder_with_collectors();
         let decoder = Arc::new(decoder);
@@ -296,14 +297,58 @@ fn flush_waiting_for_invalid_packet_fails() {
             .send(())
             .expect("ワーカースレッドが待っていること");
         let result = flusher.wait("flush");
-        assert!(
-            matches!(errors.recv("error のコールバック"), Error::Encoding(_)),
-            "error のコールバックが Encoding で呼ばれること"
+        // flush は error のコールバックが戻った後に戻るため、この時点で error のコールバックが呼ばれている
+        let mut received = errors.drain();
+        assert_eq!(
+            received.len(),
+            1,
+            "flush が戻った時点で error のコールバックが 1 回呼ばれていること"
         );
+        callback_error = received.pop();
         result
     });
     assert!(
         matches!(&error, Error::Encoding(message) if message.contains("Opus decoding failed")),
         "Encoding で戻ること: {error:?}"
     );
+    match callback_error {
+        Some(Error::Encoding(message)) => assert_eq!(
+            error.to_string(),
+            message,
+            "flush と error のコールバックが同じメッセージを受け取ること"
+        ),
+        other => panic!("error のコールバックが Encoding で呼ばれること: {other:?}"),
+    }
+}
+
+#[test]
+fn empty_chunk_closes_the_decoder() {
+    // 長さ 0 のチャンクは libopus がパケットとして受け付けないため、error のコールバックが Encoding で呼ばれ、
+    // closed になる (パケットの損失として補間した音声は出さない)
+    let (decoder, outputs, errors) = decoder_with_collectors();
+    decoder
+        .configure(opus_decoder_config(48_000, 2))
+        .expect("configure できること");
+    let empty = EncodedAudioChunk::new(EncodedAudioChunkInit {
+        chunk_type: EncodedAudioChunkType::Key,
+        timestamp: 0,
+        duration: 20_000,
+        data: Vec::new(),
+    });
+    decoder.decode(&empty).expect("decode を積めること");
+    let error = errors.recv("error のコールバック");
+    assert!(
+        matches!(&error, Error::Encoding(message) if message.contains("Opus decoding failed")),
+        "Encoding になること: {error:?}"
+    );
+    assert_eq!(decoder.state(), CodecState::Closed);
+    outputs.assert_empty("長さ 0 のチャンクの output");
+}
+
+#[test]
+fn types_are_send_and_sync() {
+    // PyO3 の frozen なクラスとして保持し、複数のスレッドから呼べるよう Send + Sync であること
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<AudioDecoder>();
+    assert_send_sync::<AudioDecoderConfig>();
 }
