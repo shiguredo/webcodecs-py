@@ -1,6 +1,8 @@
 name: wheel
 
 on:
+  # PyO3 + maturin に切り替えるまでは C++ の wheel を push でビルドせず、手動で実行したときだけビルドする。
+  # タグの push でも動かないため、リリースはタグを指定して手動で実行する
   workflow_dispatch:
 
 permissions:

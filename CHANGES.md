@@ -44,6 +44,7 @@
   - @voluntas
 - [CHANGE] wheel をビルドする GitHub Actions のワークフローを push で実行しないようにする
   - C++ の wheel は workflow_dispatch で手動で実行したときだけビルドする
+  - タグの push でも動かないため、PyPI への公開と GitHub のリリースの作成は、タグを指定して手動で実行したときだけ行う
   - @voluntas
 - [ADD] Python に依存しない Rust のコアクレート webcodecs_core を追加する
   - VideoFrame / AudioData / EncodedVideoChunk / EncodedAudioChunk と、ピクセルフォーマットや PlaneLayout / DOMRect / VideoColorSpace などの共通の型を実装する
