@@ -6,7 +6,7 @@
 - Model: Opus 5.5
 - Branch: feature/add-rust-avc-hevc-bitstream
 - Polished: 2026-12-17
-- Deps-Open: 0008
+- Deps-Closed: 0008
 
 ## 目的
 

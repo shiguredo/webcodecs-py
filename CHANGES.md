@@ -42,6 +42,17 @@
 - [CHANGE] バージョン取得を [[tool.dynamic-metadata]] に移行する
   - scikit-build-core 1.0 で deprecated になる tool.scikit-build.metadata からの移行
   - @voluntas
+- [ADD] Python に依存しない Rust のコアクレート webcodecs_core を追加する
+  - VideoFrame / AudioData / EncodedVideoChunk / EncodedAudioChunk と、ピクセルフォーマットや PlaneLayout / DOMRect / VideoColorSpace などの共通の型を実装する
+  - エンコーダー向けに I420 / NV12 への変換と、I420 を経由したバイリニアのスケーリングを実装する
+  - AV1 / AVC / HEVC / VP8 / VP9 の codec 文字列のパースを実装する
+  - Python のパッケージからはまだ使わない
+  - @voluntas
+- [ADD] Rust のクレートの cargo fmt / cargo clippy / cargo doc / cargo test を実行する GitHub Actions のワークフローを追加する
+  - @voluntas
+- [ADD] prek の pre-commit に cargo fmt / cargo clippy を、pre-push に cargo test を追加する
+  - pre-push のフックを入れるため、prek install --prepare-hooks を実行し直す必要がある
+  - @voluntas
 
 ## 2026.2.0
 

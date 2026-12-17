@@ -1,0 +1,7 @@
+# Cargo.toml の rust-version と同じ値にする
+# MSRV を上げるときは rust-version と同時に更新する
+[toolchain]
+channel = "1.95"
+# prek のフックと CI で cargo fmt / cargo clippy を実行するため。
+# CI の runner の rustup は minimal プロファイルで、指定しないと入らない
+components = ["rustfmt", "clippy"]

@@ -1,0 +1,15 @@
+[package]
+name = "webcodecs_core_pbt"
+edition.workspace = true
+rust-version.workspace = true
+description = "Property-based tests for webcodecs_core"
+license.workspace = true
+publish = false
+
+[dependencies]
+# Property-Based Testing のフレームワーク
+noprop = "0.2"
+
+[dev-dependencies]
+# テスト対象のコアクレート
+webcodecs_core = { path = ".." }

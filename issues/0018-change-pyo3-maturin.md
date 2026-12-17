@@ -6,7 +6,8 @@
 - Model: Opus 5.5
 - Branch: feature/change-pyo3-maturin
 - Polished: {YYYY-MM-DD}
-- Deps-Open: 0008, 0009, 0010, 0011, 0012, 0013, 0014, 0015, 0016, 0017
+- Deps-Open: 0009, 0010, 0011, 0012, 0013, 0014, 0015, 0016, 0017
+- Deps-Closed: 0008
 
 ## 目的
 
@@ -70,17 +71,98 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の最後の段�
 
 ### 0008 から引き継ぐ作業
 
-- VideoFrame の `metadata` を PyO3 層で保持し、`clone` などで作る新しいフレームへ引き継ぐ。コアクレートは任意の Python オブジェクトを持たないため。C++ は `clone` / `convert_format` / `create_encoder_copy` で引き継いでいる
-- 0008 で C++ の振る舞いを移さずに直した 5 点を、`CHANGES.md` の `## develop` に `[FIX]` として記載する。特に RGB / BGR は、入れ替わりを利用者側で補正していた場合に結果が変わる
+#### CHANGES.md への記載
+
+0008 で変わった振る舞いを、以下の種別で `CHANGES.md` の `## develop` に記載する。種別は `[CHANGE]` → `[FIX]` の順に並べる。
+
+- `[CHANGE]` codec 文字列を仕様どおりに検査する。現行が受け付けていた次のような文字列がエラーになる
+  - 省略できる項目の一部だけを書いたものと、要素が多すぎるもの (`vp09.00.10.08.01`、`av01.0.04M.08.0.112`、`av01.0.04M.08.0.112.09.16.09.0.9`)
+  - profile とビット深度、色差の間引き方、モノクロ、行列係数の組み合わせが仕様にないもの (`vp09.00.10.10`、`av01.0.04M.12`、`av01.0.04M.08.0.000.01.01.01.0`、`vp09.00.10.08.01.01.01.00.00`)
+  - 値の範囲の外にあるもの (`av01.0.32M.08`、`hvc1.32.6.L93.B0`、仕様にない VP9 の level の `vp09.00.12.08`、W3C WebCodecs の 7.4 が求める level の曖昧でなさを満たさない「Undefined」の VP9 の level の `vp09.00.00.08`) と、桁数が仕様と異なるもの (`vp09.0.10.08`)
+  - level が 4.0 未満の AV1 の High tier (`av01.0.07H.08`)
+  - 書式にない文字を含むもの (`av01.0.04M.08abc`、`avc1.42E01Exyz`、`avc1.42E01G`、`avc1.0x42E0`、`hvc1.1.6.X93`、小文字の tier の `hev1.1.6.l93.B0`)
+  - 3 桁以上の HEVC の constraint flags (`hev1.1.6.L93.B00`) と、constraint flags が 6 バイトを超えるもの
+- `[CHANGE]` AudioData の sample_rate / number_of_frames / number_of_channels の 0 をエラーにする (W3C WebCodecs の 9.2.5 の「valid AudioDataInit」)。現行は受け付け、sample_rate が 0 なら duration を 0 にする
+- `[CHANGE]` AudioData の F32 から S16 への変換で、NaN を 0 にする。現行は 32767 になる
+- `[CHANGE]` AudioData の `allocation_size` で、対応していない format への変換をエラーにする。現行は `copy_to` だけがエラーにし、`allocation_size` はサイズを返す。あわせて plane_index を書き込む format で検査する (9.2.5 の「Compute Copy Element Count」)。現行は元のフォーマットで検査する
+- `[CHANGE]` VideoFrame の display サイズを省略した場合は、coded サイズではなく visible_rect の寸法を rotation に合わせて入れ替えた値にする (9.4.2 の VideoFrame のコンストラクタ)。指定した display サイズは rotation に関係なく入れ替えない。display_width と display_height の一方だけの指定はエラーにする
+- `[CHANGE]` VideoFrame の rotation を最も近い 90 の倍数に正規化する (9.4.6 の「Parse Rotation」)。現行は指定した値をそのまま返す
+- `[CHANGE]` VideoFrame の init を仕様どおりに検査する。現行はデータの長さが `coded_width * coded_height * 3 / 2` などとちょうど一致することだけを確かめており、次の入力が新たにエラーになる
+  - coded_width / coded_height、display_width / display_height の 0
+  - visible_rect の値が負か有限でない、幅か高さが 0 か切り捨てると 0、coded サイズからはみ出す (切り捨てる前の値で判定する)、x / y が整数でないか色差の間引きの比率の倍数でない
+  - layout の要素数がプレーンの数と異なる、stride が 1 行分に足りない、プレーン同士が重なる、プレーンの終端が u32 の最大値を超える
+  - データが必要なバイト数より短い。必要なバイト数は、layout を省略すると色差の寸法を切り上げたプレーンを詰めて並べた大きさ、指定するとプレーンの終端の最大値になる。データが長い場合は先頭から読む
+  - visible_rect の getter は、指定した幅と高さを切り捨てた値を返す。現行は指定した値をそのまま返す
+- `[CHANGE]` VideoFrame の `copy_to` / `allocation_size` の options を仕様どおりに検査する
+  - rect は init の visible_rect と同じ条件で検査する
+  - layout の要素数、stride、プレーン同士の重なり、u32 の最大値を検査する。現行は `copy_to` でも検査せずに書き込む
+  - `allocation_size` は `copy_to` と同じ検査をして、rect と layout の両方を反映した大きさを返す。現行は rect を指定すると layout を無視して rect の寸法から求め、rect がなければ layout から独自の式 (I420 / NV12 の色差だけ高さを半分にする) で求め、どちらもなければ coded サイズから求める。対応していない変換を指定しても値を返す
+  - close したフレームの options なしの `allocation_size()` を InvalidStateError にする (9.4.5 の allocationSize() の手順 1)。現行は値を返す
+  - RGBA / BGRA / RGB / BGR のフレームでも、変換しない `copy_to(options)` で rect と layout を使えるようにする。現行は I420 / I422 / I444 / NV12 だけに対応する
+- `[CHANGE]` エンコーダーの入力のスケーリングを、I420 に変換してから 1 回あたり縦横とも 2 分の 1 までに分けて縮小する方式にする。画素の値が変わる
+  - これまでは I420 / I422 / I444 / NV12 / RGBA / BGRA は元のフォーマットのまま、RGB / BGR は I420 に変換してから、libyuv の `kFilterBox` で 1 回で縮小していた
+  - 新しい方式の 1 回の縮小は libyuv の `kFilterBilinear` で行う。libyuv は縦横ともちょうど 2 分の 1 の縮小を 2x2 の平均で、縦横ともちょうど 4 分の 3 の縮小を 4 画素から 3 画素を固定の重みで求める専用の処理で行う
+  - 変えた理由 (この行は CHANGES.md には書かない): libyuv のボックスフィルターは、1 つの出力画素に集める入力画素の数の逆数を整数に切り捨てて使うため値が小さくなり、縮小率が 2 分の 1 以上ではバイリニア補間に切り替わる。4 バイトの画素のバイリニア補間も重みの丸めで値が小さくなる (一色の 255 が 253 になる) ため、先に I420 に変換する
+- `[FIX]` 次の点を WebCodecs 仕様どおりに直す。特に RGB / BGR は、入れ替わりを利用者側で補正していた場合に結果が変わる
   - RGB と BGR の R と B の入れ替わり
-  - 奇数解像度の色差プレーン
+  - 奇数解像度の色差プレーン。読み書きする位置に加えて、init に必要なデータの長さも変わる (I420 の 3x3 は現行の 13 バイトでなく 17 バイト)
   - visible_rect を指定したフレーム: プレーンのオフセット、rect を省略した `copy_to` / `allocation_size` が WebCodecs 仕様どおり visible_rect を対象にすること、エンコーダーの入力で visible_rect を切り出すこと
   - format 指定時の `copy_to` の rect / layout
   - codec 文字列の数値の桁あふれ
+- `[FIX]` VideoFrame の init の layout どおりにプレーンを読む。現行は layout をデータの長さの計算にだけ使い、プレーンは詰めて並べたものとして読む
+- `[FIX]` HEVC の codec 文字列の profile_space の英字 (`A` / `B` / `C`) を読む。現行は `hev1.A2.4.L120` の general_profile_idc を読めずに 0 にし、Apple Video Toolbox、NVIDIA、Intel VPL のエンコーダーが誤ったプロファイルを選ぶ
+- `[FIX]` AudioData の `allocation_size` / `copy_to` で、frame_offset + frame_count が u32 で桁あふれする値をエラーにする。現行は検査をすり抜ける
+- `[FIX]` 色差プレーンの幅か高さが 32768 を超える I422 / I444 のフレームを、エンコーダーの入力で I420 / NV12 にするときにエラーにする。現行は libyuv の `I422ToI420` / `I444ToI420` の失敗を無視し、色差を書き込まないまま符号化する
+- `[FIX]` numpy 配列の外を読み書きしていたのをエラーにする。PyO3 層で配列のバイト長と連続性を確かめてからコアクレートに渡すことで直す
+  - AudioData の data: 現行は shape だけを照合して dtype を見ずに number_of_frames × 1 フレームのバイト数を読むため、1 サンプルより小さい dtype (uint8 の配列を F32 として渡すなど) では配列の外を読む
+  - copy_to の書き込み先: 現行の AudioData / VideoFrame / EncodedVideoChunk / EncodedAudioChunk は、`nbytes` (VideoFrame は `shape(0) * itemsize`) だけを見て配列の先頭から連続して書き込むため、連続していない配列 (負のストライドのビューなど) では配列の外を書き換える
+
+#### docs/PYTHON_INTERFACE.md への記載
+
+- `copy_to` で format を指定したときの rect は、変換後のフレームの座標ではなく coded サイズの座標で読む。仕様の「Convert to RGB frame」からの逸脱
+- visible_rect と rect の x / y は整数で指定する。仕様の 9.7 の NOTE は小数を切り捨てるとするが、「Verify Rect Offset Alignment」の文言どおり切り捨てる前の値で位置揃えを確かめる。切り捨てると 0 になる幅と高さはエラーにする
+- AudioData の `copy_to` の format は S16 と F32 の相互変換だけに対応し、仕様が必ず対応するよう求める f32-planar への変換には対応しない
+
+#### Error を Python の例外に対応付ける
+
+コアクレートは引数の誤りを `InvalidArgument`、対応していない値を `NotSupported`、close 済みの操作を `InvalidState` で返す。現行のテストは次を期待しており、variant ごとの一律の対応付けでは両立しないため、呼び出し箇所ごとに対応付ける。テストが確かめていない経路でも例外の型が変わる場合は、`[CHANGE]` として `CHANGES.md` に記載する。
+
+- `tests/test_codec_parser.py`: 不正な codec 文字列で `ValueError` と `Invalid codec string` を含むメッセージ。コアクレートの `parse_codec_string` は `NotSupported` を返し、メッセージは `Invalid AV1 profile: 9` のように `Invalid codec string` を含まない
+- `tests/test_av1.py`: ビット深度 16 の `av01.0.04M.16` で `ValueError` と `Invalid AV1 bit depth` を含むメッセージ
+- `tests/test_opus_error_handling.py`: 対応していないサンプルレートで `RuntimeError` と `NotSupportedError` を含むメッセージ (0009 で維持する)
+- `tests/test_audio_data.py`: data の形が number_of_frames / number_of_channels と合わない場合と、plane_index が範囲外の場合に `RuntimeError`。必須の項目がない場合は `ValueError`
+- `tests/test_video_frame.py`: 必須の項目がない場合に `ValueError` と `format is required` などのメッセージ。`plane()` の範囲外の plane_index は、現行は負の値も含めて `IndexError` になる (テストは確かめていない)。コアクレートの `plane` は plane_index を usize で受け取るため、PyO3 層でそのまま受けると負の値が `OverflowError` に変わる。符号付きの整数で受けて `IndexError` を保つかを決める
+- `Libyuv` は検証を通った後の libyuv の失敗で、WebCodecs に相当する例外がないため、対応付ける例外を決める
+- ピクセルフォーマットの名前: コアクレートの `VideoPixelFormat::from_name` は、W3C WebCodecs の VideoPixelFormat にあって対応していない名前 (`RGBX` など) に `NotSupported` を、それ以外の未知の名前に `InvalidArgument` を返す。現行はどちらも `RuntimeError` (`Unknown pixel format: ...`) になる
+
+#### PyO3 層で決めて実装すること
+
+- VideoFrame の `metadata` を PyO3 層で保持し、`clone` などで作る新しいフレームへ引き継ぐ。コアクレートは任意の Python オブジェクトを持たないため。C++ は `clone` / `convert_format` / `create_encoder_copy` で引き継いでいる
+- `plane()` / `planes()` が返す numpy 配列
+  - 形: 現行は visible_rect の幅と高さから求め、RGB 系の列数を画素数にしているが、コアクレートの `plane` は coded サイズのプレーン全体を返し、`plane_dimensions` は (行数, 1 行のバイト数) を返す
+  - 内部データへのビューにするか複製にするか: 現行は所有者を持たないビューを返すため、配列がフレームより長く生きると解放済みのメモリを指す。`test_video_frame_clone` は `planes()` の戻り値に書き込むため、読み取り専用にする場合はテストも直す
+  - `planes()` の対応フォーマット: 現行は I420 / I422 / I444 以外で `RuntimeError` になる
+- numpy 配列の形、dtype、連続性の扱い。コアクレートはバイト列だけを受け取る
+  - VideoFrame の data: `test_video_frame_rgba` は (高さ, 幅, 4) の 3 次元の配列を渡す。現行はバイト数だけを見る
+  - AudioData の data: 現行は ndim (1 か 2) と shape を number_of_frames / number_of_channels と照合し (プレーナーは (チャンネル数, フレーム数)、インターリーブは (フレーム数, チャンネル数))、合わなければ `RuntimeError` にする (`tests/test_audio_data.py` の `test_audio_data_invalid_shape_error` が期待する)。dtype とバイト数は見ない。コアクレートの `AudioData::new` はバイト列の長さだけを見て、長いデータは必要な長さに切り詰めて受け付けるため、shape の照合は PyO3 層に残す。データが短い場合と shape が合わない場合の例外の型も決める
+  - AudioData の `copy_to` の書き込み先: `tests/audio_test_helpers.py` は float32 の (フレーム数, チャンネル数) の 2 次元の配列に書き込む。現行はバイト数だけを見る
+  - VideoFrame の `copy_to` の書き込み先: 現行は 1 次元以外を `RuntimeError` にし、`shape(0) * itemsize` をバイト数とする
+  - どの配列も、連続していない場合にコピーするかエラーにするかを決める (`[FIX]` の numpy 配列の外の読み書きを参照)
+- AudioData の `get_channel_data`。コアクレートは持たないため PyO3 層で実装する。プレーナーは `copy_to` の plane_index で取り出し、インターリーブは `data()` から 1 チャンネル分を取り出す (コアクレートの `copy_to` はインターリーブの plane_index に 0 しか受け付けず、インターリーブからプレーナーへの変換にも対応しない)
+- VideoFrame の `duration` の書き込み。現行は読み書きできるが、コアクレートの VideoFrame は setter を持たない。PyO3 のクラスを frozen にする場合は、PyO3 層で値を持つかフレームを作り直す
+- AudioData / VideoFrame の `close` と VideoFrame の `plane_mut` はコアクレートで `&mut self` を取るため、frozen の pyclass からは排他を用意しないと呼べない。Mutex で包むか frozen にしないかを決める。Mutex を使う場合は理由をコメントに書く
+- VideoFrame の `visible_rect` は常に DOMRect を返す。現行のデコーダーが作るフレームは visible_rect を持たず None を返すため、型と値が変わることを `CHANGES.md` に `[CHANGE]` として記載する
+- ピクセルフォーマットの文字列は、コアクレートの `VideoPixelFormat::from_name` / `name` で変換する (エラーの対応付けは「Error を Python の例外に対応付ける」を参照)
+
+#### Python テストの期待値の修正
+
 - `tests/test_video_frame.py` の `test_video_frame_allocation_size_with_coded_dimensions` の期待値を、WebCodecs 仕様どおり visible_rect 基準に直す。現在は options なしの `allocation_size()` に coded サイズを期待しているが、仕様の「Parse VideoFrameCopyToOptions」は rect を省略したときの領域を visibleRect とする
+
+#### prek
+
 - tombi の lint / format を `prek.toml` に追加する。`Cargo.lock` と `uv.lock` は対象外にする
   - 0008 では、`pyproject.toml` の `[[tool.dynamic-metadata]]` が tombi の lint で失敗するため追加を見送っている。maturin への移行でこの設定がなくなった後に追加する
-  - 0009〜0016 で追加した `Cargo.toml` や `rust-toolchain.toml` も含めて既存の TOML 全体を tombi で検査するため、`prek run --all-files` で確認する
+  - 0008〜0016 で追加した `Cargo.toml` や `rust-toolchain.toml` も含めて既存の TOML 全体を tombi で検査するため、`prek run --all-files` で確認する
 - `prek run --all-files` を通す
   - 0008 の時点で失敗していた原因のうち、`third_party/NvCodec/` / `src/bindings/` / `.clang-format` は本 issue で削除する
   - 残る `.vscode/settings.json` / `.markdownlint.jsonc` / `VERSION` の末尾改行は本 issue で直す。`VERSION` が maturin への移行で不要になる場合は削除する

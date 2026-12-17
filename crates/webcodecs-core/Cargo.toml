@@ -1,0 +1,11 @@
+[package]
+name = "webcodecs_core"
+edition.workspace = true
+rust-version.workspace = true
+description = "Core implementation of webcodecs-py without Python dependencies"
+license.workspace = true
+publish = false
+
+[dependencies]
+# VideoFrame のピクセルフォーマット変換とスケーリング
+shiguredo_libyuv = "2026.2"
