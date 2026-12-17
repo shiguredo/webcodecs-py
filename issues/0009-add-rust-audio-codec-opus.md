@@ -109,7 +109,7 @@ shiguredo_opus (2026.4.0) で現行と同等の設定ができる。
   - 保留中の encode / decode を破棄する (仕様の「Remove all control messages from the [[control message queue]]」)。reset / close より前に積まれた処理の output は出さない
   - キューのサイズを 0 にする。0 にする前のサイズが 1 以上なら、dequeue のコールバックを 1 回呼ぶ (仕様の Reset)
   - 保留中の flush の待ちを、ワーカースレッドの処理を待たずにすぐ解き、中断を表すエラー (AbortError 相当) を返す
-  - 実現方法の例: reset / close は API 側で世代番号を進め、ワーカースレッドは古い世代のメッセージと output を捨てる。flush ごとの完了通知の送信側を API 側でも持ち、reset / close とワーカースレッド自身の Close に相当する処理がそこへ中断を送る
+  - 実現方法の例: reset / close は API 側で世代番号を進め、ワーカースレッドは古い世代のメッセージと output を捨てる。flush ごとの完了通知の送信側を API 側でも持ち、reset / close とワーカースレッド自身の Close に相当する処理がそこへ中断や失敗のエラーを送る
   - reset 後の state は unconfigured にする (仕様の Reset AudioEncoder / Reset AudioDecoder アルゴリズム)。ワーカースレッドはコーデックを破棄し、次の configure を待つ
 - ワーカースレッドの停止と join は close と Drop で行い、1 回だけ行う。Drop は state を見ずに停止して join する。複数のスレッドから close / reset / Drop を同時に呼んでも panic せず (close より後に呼ばれた close / reset は InvalidStateError 相当のエラーを返す)、最後の state は closed になる
 - ワーカースレッド上 (コールバックの中) から呼ばれた場合
@@ -151,5 +151,5 @@ shiguredo_opus (2026.4.0) で現行と同等の設定ができる。
   - 複数のスレッドから close / reset を同時に呼んでも panic せず、最後の state が closed になること
   - flush の完了待ちの最中に、別スレッドまたは output のコールバックの中から reset / close すると、待ちがすぐ解けてエラーが返ること
   - ワーカースレッド以外の Drop でワーカースレッドが停止すること、コールバックの中で最後の参照が Drop されても panic しないこと
-  - コールバックの差し替えが、差し替え以降の output / dequeue に反映されること
+  - コールバックの差し替えが、差し替えより後に積んだ encode / decode の output / dequeue に反映されること
 - 本 issue のコミットで pre-commit と pre-push の prek のフックが通る
