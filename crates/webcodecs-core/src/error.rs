@@ -16,11 +16,23 @@ pub enum Error {
     ///
     /// WebCodecs の TypeError / RangeError に相当する。
     InvalidArgument(String),
-    /// 対応していない形式、変換の組み合わせ、codec 文字列か、libyuv のスケーリングが扱える 32768 を
-    /// 超える幅や高さを指定した
+    /// 対応していない形式、変換の組み合わせ、codec 文字列、エンコーダーやデコーダーの設定か、
+    /// libyuv のスケーリングが扱える 32768 を超える幅や高さを指定した
     ///
     /// WebCodecs の NotSupportedError に相当する。
     NotSupported(String),
+    /// reset / close によって処理が中断された
+    ///
+    /// WebCodecs の AbortError に相当する。reset / close の時点で完了を待っていた flush が返す。
+    Aborted(String),
+    /// エンコードまたはデコードが失敗した
+    ///
+    /// WebCodecs の EncodingError に相当する。エンコーダーやデコーダーのワーカースレッドでの失敗を表す。
+    Encoding(String),
+    /// エンコーダーやデコーダーのワーカースレッドを起動できなかった
+    ///
+    /// OS がスレッドを作れなかったことを表し、[`std::io::Error`] を持つ。WebCodecs に相当する例外はない。
+    WorkerThread(std::io::Error),
     /// libyuv の処理が失敗した
     ///
     /// このクレートの検証を通った後に libyuv が失敗したことを表し、[`shiguredo_libyuv::Error`] を持つ。
@@ -34,13 +46,16 @@ impl fmt::Display for Error {
         match self {
             Self::InvalidState(message)
             | Self::InvalidArgument(message)
-            | Self::NotSupported(message) => f.write_str(message),
+            | Self::NotSupported(message)
+            | Self::Aborted(message)
+            | Self::Encoding(message) => f.write_str(message),
+            Self::WorkerThread(error) => write!(f, "failed to spawn worker thread: {error}"),
             Self::Libyuv(error) => write!(f, "libyuv error: {error}"),
         }
     }
 }
 
-// Display が libyuv のエラーの内容を含むため、エラーの連鎖を表示する側で同じ内容が二重に出ないよう、
+// Display が libyuv や OS のエラーの内容を含むため、エラーの連鎖を表示する側で同じ内容が二重に出ないよう、
 // source() は既定の None のままにする
 impl std::error::Error for Error {}
 

@@ -50,6 +50,8 @@
   - VideoFrame / AudioData / EncodedVideoChunk / EncodedAudioChunk と、ピクセルフォーマットや PlaneLayout / DOMRect / VideoColorSpace などの共通の型を実装する
   - エンコーダー向けに I420 / NV12 への変換と、I420 を経由したバイリニアのスケーリングを実装する
   - AV1 / AVC / HEVC / VP8 / VP9 の codec 文字列のパースを実装する
+  - エンコーダーとデコーダーが共通で使う、状態遷移とワーカースレッドとコールバックの実行基盤を実装する
+  - Opus の AudioEncoder / AudioDecoder を shiguredo_opus で実装する
   - Python のパッケージからはまだ使わない
   - @voluntas
 - [ADD] Rust のクレートの cargo fmt / cargo clippy / cargo doc / cargo test を実行する GitHub Actions のワークフローを追加する

@@ -19,6 +19,14 @@ fn display_is_message() {
             Error::NotSupported("Invalid AV1 profile: 9".to_owned()),
             "Invalid AV1 profile: 9",
         ),
+        (
+            Error::Aborted("AudioEncoder flush was aborted by reset or close".to_owned()),
+            "AudioEncoder flush was aborted by reset or close",
+        ),
+        (
+            Error::Encoding("Opus decoding failed: corrupted stream".to_owned()),
+            "Opus decoding failed: corrupted stream",
+        ),
     ];
     for (error, expected) in cases {
         assert_eq!(error.to_string(), expected, "{error:?} の Display");
@@ -44,6 +52,22 @@ fn libyuv_error_display_includes_libyuv_message() {
     assert!(
         std::error::Error::source(&error).is_none(),
         "Libyuv は source を持たないこと"
+    );
+}
+
+#[test]
+fn worker_thread_error_display_includes_io_error() {
+    // スレッドを起動できなかったことを示す接頭辞に続けて、OS のエラーの内容を含む
+    let io_error = std::io::Error::new(std::io::ErrorKind::OutOfMemory, "out of memory");
+    let error = Error::WorkerThread(io_error);
+    assert_eq!(
+        error.to_string(),
+        "failed to spawn worker thread: out of memory"
+    );
+    // Libyuv と同じく、内容を Display に含めるため source は返さない
+    assert!(
+        std::error::Error::source(&error).is_none(),
+        "WorkerThread は source を持たないこと"
     );
 }
 
