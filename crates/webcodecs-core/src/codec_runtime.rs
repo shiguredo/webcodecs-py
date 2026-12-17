@@ -14,7 +14,8 @@
 // - Reset は [[state]] を "unconfigured" にし、制御メッセージを捨て、キューのサイズを 0 にして、
 //   保留中の flush を AbortError で終える。0 にする前のサイズが 1 以上なら dequeue のコールバックを 1 回呼ぶ
 // - Close は Reset を実行してから [[state]] を "closed" にする。エンコードやデコードの失敗による Close は、
-//   AbortError ではなく失敗を表すエラーで flush を終え、error のコールバックを呼ぶ
+//   error のコールバックを呼んでから、AbortError ではなく失敗を表すエラーで flush を終える
+//   (順序の理由は close_with_error を参照)
 //
 // 仕様は API の呼び出しとコールバックを同じイベントループで直列に実行するが、ここではワーカースレッドで
 // コールバックを呼ぶ。reset / close と、それより前に始まった処理の output が重なった場合の扱いは
@@ -71,8 +72,8 @@ struct Shared {
     state: CodecState,
     /// 世代番号
     ///
-    /// reset / close / Drop と、失敗による Close と、ワーカースレッドの panic のたびに進める。メッセージと output は送ったときの世代番号を持ち、
-    /// ワーカースレッドは現在の世代番号と異なるものを捨てる。
+    /// reset / close / Drop と、失敗による Close と、ワーカースレッドの panic のたびに進める。
+    /// メッセージと output は送ったときの世代番号を持ち、ワーカースレッドは現在の世代番号と異なるものを捨てる。
     /// 処理の途中で reset / close された場合は、output を出す直前の判定より後の output を出さない。
     /// 判定とコールバックの呼び出しの間はロックを保持しないため、reset / close と同時に判定を通った output は
     /// reset / close の後に届くことがある。
@@ -434,7 +435,8 @@ impl<C, I, O> Drop for CodecRuntime<C, I, O> {
                 // flush は &self を借りて待つため、Drop の時点で完了を待っている flush はない。
                 // 世代を進めて、ワーカースレッドに残っている処理の output を出さないようにする
                 shared.discard_pending();
-                // ワーカースレッドが panic で終わっている場合は送れないが、join で panic を伝える
+                // closed でなければ受信側は残っているため、送信は失敗しない。panic で終わっている場合は
+                // PanicGuard がすでに closed にしており、この分岐に入らない (panic は下の join で伝える)
                 let _ = self.sender.send(Message::Close { dequeue: false });
             }
         }
@@ -621,9 +623,10 @@ fn worker_loop<C, I, O, K>(
     mut callbacks: Callbacks<O>,
     functions: &CodecFunctions<C, I, O, K>,
 ) {
-    // panic の巻き戻しでは、後に宣言した変数から捨て、引数の受信側はその後に捨てる。PanicGuard を codec より後に
-    // 宣言し、受信側を借りて回すことで、PanicGuard が state を closed にするまでは受信側が残り、
-    // 「closed でないのにメッセージを送れない」間をなくす
+    // panic の巻き戻しでは、後に宣言したローカル変数から捨て、引数はその後に捨てる。
+    // - 受信側は引数のまま借りて回すため、PanicGuard が state を closed にした後に捨てられる。これで
+    //   「closed でないのにメッセージを送れない」間をなくす
+    // - PanicGuard を codec より後に宣言するため、codec の Drop より先に closed にして flush の待ちを解く
     let mut codec: Option<K> = None;
     let _panic_guard = PanicGuard { shared };
     // API 側の送信側がすべて捨てられたら (Close を送れずに Drop された場合も) 終わる

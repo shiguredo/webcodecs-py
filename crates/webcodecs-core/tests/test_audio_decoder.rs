@@ -10,6 +10,7 @@ mod helpers;
 
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 use helpers::{Collector, block_first_dequeue, retry_until_flush_waited, spawn_background};
 use webcodecs_core::audio_data::{AudioData, AudioSampleFormat};
@@ -275,11 +276,21 @@ fn invalid_packet_closes_the_decoder() {
 #[test]
 fn flush_waiting_for_invalid_packet_fails() {
     // ワーカースレッドが不正なパケットを処理する前から待っていた flush は、デコードの失敗で closed になると
-    // error のコールバックに渡したものと同じ種類で同じメッセージのエラーで戻る
+    // error のコールバックが戻った後に、そのコールバックに渡したものと同じ種類で同じメッセージのエラーで戻る
     let mut callback_error = None;
     let error = retry_until_flush_waited(|delay| {
-        let (decoder, _outputs, errors) = decoder_with_collectors();
+        let (decoder, _outputs, _errors) = decoder_with_collectors();
         let decoder = Arc::new(decoder);
+        // error のコールバックは、値を送る前に止まる。flush の待ちをコールバックより先に解く実装なら、flush は
+        // コールバックが値を送る前に戻る
+        let errors = Collector::new();
+        let error_sender = errors.sender.clone();
+        decoder.on_error(move |error| {
+            thread::sleep(Duration::from_millis(100));
+            error_sender
+                .send(error)
+                .expect("テストのスレッドが受信側を持っていること");
+        });
         let (dequeues, gate_sender) = block_first_dequeue(|callback| decoder.on_dequeue(callback));
         decoder
             .configure(opus_decoder_config(48_000, 2))
@@ -297,7 +308,12 @@ fn flush_waiting_for_invalid_packet_fails() {
             .send(())
             .expect("ワーカースレッドが待っていること");
         let result = flusher.wait("flush");
-        // flush は error のコールバックが戻った後に戻るため、この時点で error のコールバックが呼ばれている
+        // flush の待ちの登録が失敗より遅れた回は、flush が待たずに InvalidState で戻り、error のコールバックが
+        // まだ呼ばれていないことがある。この回はやり直すため、ここでは確かめない
+        if matches!(result, Err(Error::InvalidState(_))) {
+            return result;
+        }
+        // 待っていた flush は error のコールバックが戻った後に戻るため、この時点で値が届いている
         let mut received = errors.drain();
         assert_eq!(
             received.len(),

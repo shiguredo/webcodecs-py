@@ -956,7 +956,7 @@ mod callbacks {
 
     #[test]
     fn callback_replacement_does_not_apply_to_queued_encodes() {
-        // 積んだ encode をワーカースレッドが処理している間に on_output で差し替えても、その encode の output は
+        // 差し替えより前に積んだ encode の output は、ワーカースレッドが処理中のものも、まだキューに残っているものも
         // 差し替え前のコールバックに届く。差し替えより後に積んだ encode の output だけが新しいコールバックに届く
         let (encoder, first_outputs, errors) = encoder_with_collectors();
         let (dequeues, gate_sender) = block_first_dequeue(|callback| encoder.on_dequeue(callback));
@@ -968,6 +968,11 @@ mod callbacks {
             .expect("encode を積めること");
         // ワーカースレッドは 1 つ目の encode を取り出したところで止まっている
         dequeues.recv("1 つ目の encode の dequeue");
+        // 2 つ目の encode は差し替えの時点でキューに残っている
+        encoder
+            .encode(&sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 1_000_000))
+            .expect("encode を積めること");
+        assert_eq!(encoder.encode_queue_size(), 1);
         let second_outputs = Collector::new();
         let second_output_sender = second_outputs.sender.clone();
         encoder.on_output(move |chunk| {
@@ -976,7 +981,7 @@ mod callbacks {
                 .expect("テストのスレッドが受信側を持っていること");
         });
         encoder
-            .encode(&sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 1_000_000))
+            .encode(&sine_f32(48_000, 2, FRAMES_PER_PACKET_48K, 2_000_000))
             .expect("encode を積めること");
         gate_sender
             .send(())
@@ -995,12 +1000,12 @@ mod callbacks {
             .collect();
         assert_eq!(
             first,
-            vec![0],
+            vec![0, 1_000_000],
             "差し替え前に積んだ encode の output は差し替え前のコールバックに届くこと"
         );
         assert_eq!(
             second,
-            vec![1_000_000],
+            vec![2_000_000],
             "差し替え後に積んだ encode の output は新しいコールバックに届くこと"
         );
         errors.assert_empty("error のコールバック");
@@ -1072,7 +1077,7 @@ mod callbacks {
 
     #[test]
     fn error_callback_replacement_applies_to_later_errors() {
-        // on_error の差し替えは、差し替え以降に起きた失敗の error のコールバックに反映される
+        // on_error の差し替えは、差し替えより後に積んだ encode の失敗の error のコールバックに反映される
         let (encoder, _outputs, first_errors) = encoder_with_collectors();
         let second_errors = Collector::new();
         let second_error_sender = second_errors.sender.clone();
