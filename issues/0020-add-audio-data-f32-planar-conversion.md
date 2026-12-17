@@ -33,6 +33,9 @@ W3C WebCodecs の AudioData の copyTo は、どのサンプルフォーマッ�
 - Python に公開した時点で利用者に見える変化になるため、`CHANGES.md` に `[ADD]` として記載する
   - 0018 がまだ closed でなければ、0018 に「### 0020 から引き継ぐ作業」を設けて、`CHANGES.md` の `## develop` に記載する `[ADD]` を書く
   - 0018 がすでに closed なら、`CHANGES.md` の `## develop` に直接 `[ADD]` を書く
+- 仕様からの逸脱として docs に書く指示も片付ける
+  - 0018 がまだ closed でなければ、0018 の「#### docs/PYTHON_INTERFACE.md への記載」から、AudioData の `copy_to` が f32-planar への変換に対応しない旨の行を削除する
+  - 0018 がすでに closed なら、docs/PYTHON_INTERFACE.md の該当する記述を削除する
 
 ## 完了条件
 
@@ -40,4 +43,5 @@ W3C WebCodecs の AudioData の copyTo は、どのサンプルフォーマッ�
 - f32-planar 以外への未対応の変換が `Error::NotSupported` になることを単体テストで検証している
 - `AudioData::copy_to` の doc に f32-planar への変換の逸脱の記述が残っていない
 - 設計方針のとおり、0018 の「### 0020 から引き継ぐ作業」または `CHANGES.md` の `## develop` に、f32-planar への変換の `[ADD]` を書いている
+- 0018 または docs/PYTHON_INTERFACE.md に、f32-planar への変換に対応しない旨の記述が残っていない
 - `cargo test` が `.github/workflows/rust.yml` の全 runner で通る
