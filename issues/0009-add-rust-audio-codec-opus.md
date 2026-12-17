@@ -142,6 +142,7 @@ shiguredo_opus (2026.4.0) で現行と同等の設定ができる。
   - 20ms 単位の分割と端数のゼロ詰め (tests/test_opus.py の `test_opus_variable_frame_sizes` / `test_opus_encoder_multiple_frames_single_encode` と同じ観点)
   - 48kHz で 960 × 8 サンプルの AudioData を 1 回で encode したとき、timestamp が 20000 刻みになり、duration がすべて 20000 になること
   - `is_config_supported` と、対応しない設定の configure が同期でエラーになり state が変わらないこと
+  - 空の codec 文字列の設定が `Error::InvalidArgument` になり、対応していない codec の `Error::NotSupported` と区別されること
   - configure / flush / reset / close による状態遷移と、reset 後の state が unconfigured であること
   - reset / close で保留中の encode / decode が破棄され、その output が出ないこと。キューのサイズが 0 になり、dequeue のコールバックが 1 回呼ばれること
   - closed のときの reset / close がエラーになり、state が closed のままであること
