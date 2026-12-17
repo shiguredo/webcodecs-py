@@ -9,3 +9,5 @@ publish = false
 [dependencies]
 # VideoFrame のピクセルフォーマット変換とスケーリング
 shiguredo_libyuv = "2026.2"
+# AudioEncoder / AudioDecoder の Opus のエンコードとデコード。DRED は使わないため既定の feature を外す
+shiguredo_opus = { version = "2026.4", default-features = false }

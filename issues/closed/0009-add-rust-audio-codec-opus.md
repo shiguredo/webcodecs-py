@@ -2,7 +2,7 @@
 
 - Priority: Medium
 - Created: 2026-12-16
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-17
 - Model: Opus 5.5
 - Branch: feature/add-rust-audio-codec-opus
 - Polished: 2026-12-17
@@ -92,7 +92,7 @@ shiguredo_opus (2026.4.0) で現行と同等の設定ができる。
 - 0018 の PyO3 層ではクロージャの中で GIL を取得して Python の callable を呼ぶ
 - dequeue のコールバックは、ワーカースレッドが現在の世代のタスクをキューから取り出してキューのサイズを減らしたときに 1 回呼ぶ (WebCodecs 仕様の「Decrement [[encodeQueueSize]] and run the Schedule Dequeue Event algorithm」)。reset / close で捨てる古い世代のタスクでは、キューのサイズを減らさず dequeue も呼ばない
 - ワーカースレッドで encode / decode が失敗したら、WebCodecs 仕様の Close AudioEncoder / Close AudioDecoder を EncodingError で実行するのに相当する処理を行う。プロセスは終了させない
-  - state を closed にし、保留中の encode / decode を破棄し、保留中の flush の待ちを EncodingError 相当のエラーで解いてから、error のコールバックを呼ぶ
+  - state を closed にし、保留中の encode / decode を破棄し、error のコールバックを呼んでから、保留中の flush の待ちを同じエラーで解く。仕様の Close は Reset で flush の promise を reject してから [[error callback]] を呼ぶが、reject の処理はマイクロタスクで後から走るため、利用者からは error のコールバックが先に見える。同期的に flush の待ちを解くこの実装で同じ順に見えるよう、error のコールバックを先に呼ぶ
   - キューのサイズは reset / close と同じく 0 にし、0 にする前のサイズが 1 以上なら、error のコールバックの後に dequeue のコールバックを 1 回呼ぶ (仕様の Close は Reset を実行し、Schedule Dequeue Event はタスクとして後から実行される)
   - ワーカースレッドはその後に自分で終わる。join は Drop で行う
 - コールバックから自分自身を操作するテストでは、コールバックから `Weak` で参照する (`Arc` で参照すると循環して Drop されない)
@@ -109,7 +109,7 @@ shiguredo_opus (2026.4.0) で現行と同等の設定ができる。
   - 保留中の encode / decode を破棄する (仕様の「Remove all control messages from the [[control message queue]]」)。reset / close より前に積まれた処理の output は出さない
   - キューのサイズを 0 にする。0 にする前のサイズが 1 以上なら、dequeue のコールバックを 1 回呼ぶ (仕様の Reset)
   - 保留中の flush の待ちを、ワーカースレッドの処理を待たずにすぐ解き、中断を表すエラー (AbortError 相当) を返す
-  - 実現方法の例: reset / close は API 側で世代番号を進め、ワーカースレッドは古い世代のメッセージと output を捨てる。flush ごとの完了通知の送信側を API 側でも持ち、reset / close とワーカースレッド自身の Close に相当する処理がそこへ中断を送る
+  - 実現方法の例: reset / close は API 側で世代番号を進め、ワーカースレッドは古い世代のメッセージと output を捨てる。flush ごとの完了通知の送信側を API 側でも持ち、reset / close とワーカースレッド自身の Close に相当する処理がそこへ中断や失敗のエラーを送る
   - reset 後の state は unconfigured にする (仕様の Reset AudioEncoder / Reset AudioDecoder アルゴリズム)。ワーカースレッドはコーデックを破棄し、次の configure を待つ
 - ワーカースレッドの停止と join は close と Drop で行い、1 回だけ行う。Drop は state を見ずに停止して join する。複数のスレッドから close / reset / Drop を同時に呼んでも panic せず (close より後に呼ばれた close / reset は InvalidStateError 相当のエラーを返す)、最後の state は closed になる
 - ワーカースレッド上 (コールバックの中) から呼ばれた場合
@@ -151,5 +151,37 @@ shiguredo_opus (2026.4.0) で現行と同等の設定ができる。
   - 複数のスレッドから close / reset を同時に呼んでも panic せず、最後の state が closed になること
   - flush の完了待ちの最中に、別スレッドまたは output のコールバックの中から reset / close すると、待ちがすぐ解けてエラーが返ること
   - ワーカースレッド以外の Drop でワーカースレッドが停止すること、コールバックの中で最後の参照が Drop されても panic しないこと
-  - コールバックの差し替えが、差し替え以降の output / dequeue に反映されること
+  - コールバックの差し替えが、差し替えより後に積んだ encode / decode の output / dequeue に反映されること
 - 本 issue のコミットで pre-commit と pre-push の prek のフックが通る
+
+## 解決方法
+
+### 実装
+
+- `crates/webcodecs-core/src/codec_runtime.rs`: エンコーダーとデコーダーが共通で使う実行基盤を追加した
+  - API 側は `std::sync::mpsc` の `Sender` でワーカースレッドへ configure / encode / decode / flush / reset / close とコールバックの差し替えを送る。コーデックとコールバックはワーカースレッドが所有する
+  - state / 世代番号 / キューのサイズ / 保留中の flush を 1 つの `Mutex` で直列化し、ロックはコールバックの呼び出し中に保持しない
+  - reset / close / Drop と失敗の Close は世代番号を進め、ワーカースレッドは古い世代のメッセージと output を捨てる
+  - ワーカースレッドのエラーは `WorkerError` で NotSupported / Encoding にそろえる
+  - コールバックが panic した場合は、保留中の flush の待ちを解いてからワーカースレッドを終わらせ、panic は close または Drop の join で呼び出し元に戻す
+- `crates/webcodecs-core/src/audio_encoder.rs` / `audio_decoder.rs`: `AudioEncoder` / `AudioDecoder` と設定・サポート判定の型を追加した。メソッドは `&self` で受け、型は `Send + Sync` にした
+- `crates/webcodecs-core/src/opus.rs`: shiguredo_opus で Opus のエンコードとデコードを行う。20ms 単位の分割と端数のゼロ詰め、64 bit の timestamp の計算、duration を 20000 マイクロ秒にすることを行う
+- `crates/webcodecs-core/src/error.rs`: `Aborted` (AbortError 相当)、`Encoding` (EncodingError 相当)、`WorkerThread` (ワーカースレッドの起動の失敗) を追加した
+- `crates/webcodecs-core/Cargo.toml`: `shiguredo_opus = { version = "2026.4", default-features = false }` を追加した
+
+### 設計判断
+
+- 失敗の Close では、error のコールバックを呼んでから保留中の flush の待ちを同じ種類とメッセージのエラーで解き、その後に dequeue のコールバックを呼ぶ。仕様の Close は flush の promise を reject してから error のコールバックを呼ぶが、reject の処理はマイクロタスクで後から走るため、利用者から見える順に合わせた
+- コールバックの差し替えは、きっかけになった呼び出し (configure / encode / flush / reset / close) の時点で設定されていたコールバックが呼ばれる、という規則で doc に書いた。reset / close / 失敗で捨てたときの dequeue は、それぞれ reset / close / 失敗した encode / decode がきっかけになる
+- AudioDecoder は [[key chunk required]] を持たず、chunk の type を見ずに decode する。Opus の登録は chunk の type を常に key とするため。VideoDecoder での扱いは 0011 の設計方針に追記した
+- Opus の complexity は 9 を明示した (仕様の 6.1 の既定値の SHOULD と libopus の初期値に合わせる)
+
+### テスト
+
+- 単体テスト: `tests/test_audio_encoder.rs` (26 件)、`tests/test_audio_decoder.rs` (7 件)、`tests/test_error.rs` に追加した。完了条件の振る舞いのほか、設定し直し、キューに積まれた encode へのコールバックの差し替えの反映、コールバックの panic の close での再開、`Send + Sync` を確かめる。スレッドをまたぐ待ちは `tests/helpers/audio.rs` の `spawn_background` で期限を付けた
+- PBT: `pbt/tests/prop_audio_encoder.rs` で、最大 6 パケット分の長さで、対応する 5 種のサンプルレートと 1〜2 チャンネルの AudioData のエンコードとデコードのラウンドトリップで、パケット数・timestamp・duration と、2 パケット以上の入力でのデコード後のエネルギーの比 (0.25 から 4) を確かめる
+- `cargo test --locked` は 124 件が通り、音声のテストを 20 回繰り返して失敗しないことを確かめた。`.github/workflows/rust.yml` の全 runner での `cargo test` は、この issue の PR の CI で確かめる
+
+### 0018 への引き継ぎ
+
+- 0009 で変わる振る舞い (flush の InvalidState / AbortError、失敗時の Close、コールバックの差し替えの規則、キューのサイズを減らす時点、timestamp の桁あふれの修正、設定し直しの扱いなど) の `CHANGES.md` への記載と、PyO3 層で決めること (error のコールバックに渡す値、Python のコールバックの例外を panic にしないこと、Drop で GIL を解放すること) を、0018 の「0009 から引き継ぐ作業」に書いた

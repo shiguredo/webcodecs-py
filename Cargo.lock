@@ -229,6 +229,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "shiguredo_opus"
+version = "2026.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fab10639b6e60946abde58729affb06e67c9e802cd98b86b8c36bd4a87993cdb"
+dependencies = [
+ "bindgen",
+ "cc",
+ "shiguredo_cmake",
+ "shiguredo_toml",
+]
+
+[[package]]
 name = "shiguredo_toml"
 version = "2026.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -262,6 +274,7 @@ name = "webcodecs_core"
 version = "0.0.0"
 dependencies = [
  "shiguredo_libyuv",
+ "shiguredo_opus",
 ]
 
 [[package]]

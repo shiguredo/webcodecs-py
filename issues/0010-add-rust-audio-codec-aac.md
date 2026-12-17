@@ -6,7 +6,7 @@
 - Model: Opus 5.5
 - Branch: feature/add-rust-audio-codec-aac
 - Polished: {YYYY-MM-DD}
-- Deps-Open: 0009
+- Deps-Closed: 0009
 
 ## 目的
 

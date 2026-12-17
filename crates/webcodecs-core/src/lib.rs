@@ -4,11 +4,15 @@
 //! Python から使うための型の変換や例外への対応付けは、このクレートを使う別のクレートで行う。
 
 pub mod audio_data;
+pub mod audio_decoder;
+pub mod audio_encoder;
+mod codec_runtime;
 pub mod codec_string;
 pub mod encoded_audio_chunk;
 pub mod encoded_video_chunk;
 pub mod error;
 mod frame_buffer;
+mod opus;
 pub mod types;
 pub mod video_frame;
 pub mod video_scaler;
