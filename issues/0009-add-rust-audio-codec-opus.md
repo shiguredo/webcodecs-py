@@ -68,6 +68,7 @@ shiguredo_opus (2026.4.0) で現行と同等の設定ができる。
 - 0008 で 0009 に割り当てた設定とサポート判定の型を実装する
   - `AudioEncoderConfig` / `AudioDecoderConfig` / `OpusEncoderConfig` / `AudioEncoderSupport` / `AudioDecoderSupport` と、`is_config_supported` (Opus はサンプルレート 5 種、チャンネル数 1〜2)
   - FLAC の設定は 0017 で削除するため持たない。AAC の codec 文字列は 0010 で扱う
+  - codec が前後の ASCII 空白を除くと空になる設定は、W3C WebCodecs の「valid AudioEncoderConfig」/「valid AudioDecoderConfig」に従って不正な設定 (TypeError 相当の `Error::InvalidArgument`) にし、対応していない codec (NotSupportedError 相当の `Error::NotSupported`) と区別する
 - メソッドは `&self` で受け、型は `Send + Sync` にする。0018 で `frozen` の `#[pyclass]` から使うため
 - 実行基盤 (state、キュー、世代番号、flush の待ち、ワーカースレッドの停止と join) は 1 つのモジュールにまとめ、AudioEncoder / AudioDecoder / VideoEncoder / VideoDecoder の 4 つで共通に使う。コーデックごとの処理は enum で切り替え、トレイトは作らない
 
@@ -141,6 +142,7 @@ shiguredo_opus (2026.4.0) で現行と同等の設定ができる。
   - 20ms 単位の分割と端数のゼロ詰め (tests/test_opus.py の `test_opus_variable_frame_sizes` / `test_opus_encoder_multiple_frames_single_encode` と同じ観点)
   - 48kHz で 960 × 8 サンプルの AudioData を 1 回で encode したとき、timestamp が 20000 刻みになり、duration がすべて 20000 になること
   - `is_config_supported` と、対応しない設定の configure が同期でエラーになり state が変わらないこと
+  - 空の codec 文字列の設定が `Error::InvalidArgument` になり、対応していない codec の `Error::NotSupported` と区別されること
   - configure / flush / reset / close による状態遷移と、reset 後の state が unconfigured であること
   - reset / close で保留中の encode / decode が破棄され、その output が出ないこと。キューのサイズが 0 になり、dequeue のコールバックが 1 回呼ばれること
   - closed のときの reset / close がエラーになり、state が closed のままであること
@@ -151,4 +153,3 @@ shiguredo_opus (2026.4.0) で現行と同等の設定ができる。
   - ワーカースレッド以外の Drop でワーカースレッドが停止すること、コールバックの中で最後の参照が Drop されても panic しないこと
   - コールバックの差し替えが、差し替え以降の output / dequeue に反映されること
 - 本 issue のコミットで pre-commit と pre-push の prek のフックが通る
-- 既存の Python テスト (`make develop` の後に `UV_NO_SYNC=1 uv run pytest tests/ --timeout=10`) が引き続きすべて通る

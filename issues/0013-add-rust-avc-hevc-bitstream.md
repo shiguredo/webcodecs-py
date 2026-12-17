@@ -178,4 +178,3 @@ shiguredo_mp4 には依存しない。PPS / VPS の解析などを mp4-rs に追
 - 各 fuzz ターゲットを `cargo +nightly fuzz run <target> -- -max_total_time=30` で実行し、パニックしない
 - `.github/workflows/rust.yml` で fuzz クレートの fmt / check / clippy が通る
 - 本 issue のコミットで pre-commit と pre-push の prek のフックが通る
-- 既存の Python テスト (`make develop` の後に `UV_NO_SYNC=1 uv run pytest tests/ --timeout=10`) が引き続きすべて通る

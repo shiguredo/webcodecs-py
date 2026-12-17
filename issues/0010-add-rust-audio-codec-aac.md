@@ -54,4 +54,3 @@ Cargo.toml のバージョンは 2026.2.0-canary.2 (安定版は 2026.1.0)。現
 - macOS の CI で以下を Rust のテストで検証し、`cargo test` が通る
   - モノラル / ステレオの F32 入力で AAC のエンコードとデコードのラウンドトリップができ、デコード結果のチャンネル数が入力と一致する
   - flush で最後のフレームまで出力され、flush 後も encode を続けられる (tests/test_apple_audio_toolbox.py と同じ観点)
-- 既存の Python テストが引き続きすべて通る
