@@ -92,7 +92,7 @@ shiguredo_opus (2026.4.0) で現行と同等の設定ができる。
 - 0018 の PyO3 層ではクロージャの中で GIL を取得して Python の callable を呼ぶ
 - dequeue のコールバックは、ワーカースレッドが現在の世代のタスクをキューから取り出してキューのサイズを減らしたときに 1 回呼ぶ (WebCodecs 仕様の「Decrement [[encodeQueueSize]] and run the Schedule Dequeue Event algorithm」)。reset / close で捨てる古い世代のタスクでは、キューのサイズを減らさず dequeue も呼ばない
 - ワーカースレッドで encode / decode が失敗したら、WebCodecs 仕様の Close AudioEncoder / Close AudioDecoder を EncodingError で実行するのに相当する処理を行う。プロセスは終了させない
-  - state を closed にし、保留中の encode / decode を破棄し、保留中の flush の待ちを EncodingError 相当のエラーで解いてから、error のコールバックを呼ぶ
+  - state を closed にし、保留中の encode / decode を破棄し、error のコールバックを呼んでから、保留中の flush の待ちを同じエラーで解く。仕様の Close は Reset で flush の promise を reject してから [[error callback]] を呼ぶが、reject の処理はマイクロタスクで後から走るため、利用者からは error のコールバックが先に見える。同期的に flush の待ちを解くこの実装で同じ順に見えるよう、error のコールバックを先に呼ぶ
   - キューのサイズは reset / close と同じく 0 にし、0 にする前のサイズが 1 以上なら、error のコールバックの後に dequeue のコールバックを 1 回呼ぶ (仕様の Close は Reset を実行し、Schedule Dequeue Event はタスクとして後から実行される)
   - ワーカースレッドはその後に自分で終わる。join は Drop で行う
 - コールバックから自分自身を操作するテストでは、コールバックから `Weak` で参照する (`Arc` で参照すると循環して Drop されない)
