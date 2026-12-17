@@ -43,7 +43,8 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の一段階と�
   - shiguredo_vpl は Linux arm64 に対応していないため、移行後は Linux arm64 で Intel VPL が使えなくなる。Intel の GPU を載せた arm64 の Linux 環境は想定しにくいため、これを受け入れる
 - shiguredo_vpl は libvpl のディスパッチャーを静的リンクし、実装ランタイムは実行時に読み込む。Intel GPU がない環境でも import できることを確認する
 - VideoEncoder / VideoDecoder は 0011 の基盤を使い、description の生成は 0013 の処理を使う
-- 0011 と同じく、encode に渡されたフレームは visible_rect の領域を切り出してから configure の width / height に合わせる
+- 0011 と同じく、encode に渡されたフレームは visible_rect の領域を切り出してから configure の width / height に合わせる (0008 の `scale_to_i420` / `scale_to_nv12` のうち、Intel VPL の入力のフォーマットに合うものを使う)
+- 0011 と同じく、configure の width / height にコーデックが扱える上限を設け、超える設定は `is_config_supported` で supported を false にし、configure をエラーにする
 - 出力形式は現行と同じ Annex B のみとする。長さ前置形式の選択は 0001 で扱う
 - `get_video_codec_capabilities` の Intel VPL の判定もここで移植する
 
@@ -53,4 +54,5 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) の一段階と�
   - H.264 / H.265 のエンコードとデコードのラウンドトリップ
   - key_frame の強制と flush
   - 出力ストリームに AUD が含まれず、キーフレームごとに PPS が含まれること
+  - configure の width / height の上限を超える設定のエラー
 - Intel GPU のない Linux x86_64 環境でも、ビルドとテストの実行ができる
