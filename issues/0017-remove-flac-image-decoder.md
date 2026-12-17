@@ -55,12 +55,12 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) では、ネイ�
   - FLAC の削除: codec の `"flac"`、`FlacEncoderConfig`、`AudioEncoderConfig` の `flac` を削除する
   - ImageDecoder の削除: `ImageDecoder` / `ImageTrack` / `ImageTrackList` / `ImageDecoderInit` / `ImageDecodeOptions` / `ImageDecodeResult` を削除する
 - 将来の再追加は、置き換え先のクレートが用意できた時点で別 issue として扱う
+- C++ の実装は 0018 で削除するまでビルドしないため、`make develop` と pytest では確かめない。削除の確認は rg と `uv run ty check` で行う
 
 ## 完了条件
 
 - `rg -i 'flac|image_?decode|ImageTrack|ImageIO|CoreGraphics|pillow' src tests examples CMakeLists.txt deps.json pyproject.toml uv.lock Makefile README.md THIRD_PARTY_LICENSES.md` で該当がない
 - `rg -i flac docs` で該当がない
 - docs/PYTHON_INTERFACE.md で `rg -i 'image_?decode|ImageTrack'` に一致する行が「## 未実装の機能」の節の中にだけある
-- `make develop` の後に `UV_NO_SYNC=1 uv run pytest tests/ --timeout=10` がすべて通る
 - `uv run ty check` が通る
 - `CHANGES.md` の `## develop` に、設計方針の 2 点を `[CHANGE]` として記載している
