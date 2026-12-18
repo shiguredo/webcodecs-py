@@ -6,8 +6,8 @@
 - Model: Opus 5.5
 - Branch: feature/change-pyo3-maturin
 - Polished: {YYYY-MM-DD}
-- Deps-Open: 0010, 0011, 0012, 0014, 0015, 0016, 0017
-- Deps-Closed: 0008, 0009, 0013, 0019
+- Deps-Open: 0010, 0011, 0012, 0014, 0015, 0016
+- Deps-Closed: 0008, 0009, 0013, 0017, 0019
 
 ## 目的
 

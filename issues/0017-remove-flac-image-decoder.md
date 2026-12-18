@@ -2,7 +2,7 @@
 
 - Priority: Medium
 - Created: 2026-12-16
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-18
 - Model: Opus 5.5
 - Branch: feature/remove-flac-image-decoder
 - Polished: 2026-12-17
@@ -64,3 +64,21 @@ PyO3 + maturin への移行 (全体の計画は 0008 を参照) では、ネイ�
 - `uv run ruff format --check src/webcodecs/__init__.py` が通る (構文が誤っていると解析できずに失敗するため、構文の確認も兼ねる)
 - docs/PYTHON_INTERFACE.md で `rg -i 'image_?decode|ImageTrack'` に一致する行が「## 未実装の機能」の節の中にだけある
 - `CHANGES.md` の `## develop` に、設計方針の 2 点を `[CHANGE]` として記載している
+
+## 解決方法
+
+### 実装
+
+- `src/bindings/audio_encoder_flac.cpp` / `audio_decoder_flac.cpp` / `image_decoder.cpp` / `image_decoder.h` を削除した
+- `AudioEncoder` / `AudioDecoder` から FLAC の分岐、設定、libFLAC の呼び出しを削除した。`"flac"` は他の非対応コーデックと同じく、`is_config_supported` が false を返し、`configure` が `Unsupported codec` の `RuntimeError` になる
+- `webcodecs_ext` から `init_image_decoder` を外した。`ImageDecoder` などの再エクスポートと TypedDict は置かない
+- `CMakeLists.txt` から libflac のビルドとリンク、`FLAC__NO_DLL`、`image_decoder.cpp`、ImageDecoder だけが使う ImageIO / CoreGraphics を削除した。`deps.json` から `libflac` を削除した
+- `pyproject.toml` の test 依存から `pillow` を削除し、`uv lock` で `uv.lock` を更新した
+- README の特徴とコーデック、`THIRD_PARTY_LICENSES.md` の libflac、`docs/IDL.md` の `## FLAC WebCodecs Registration` を削除した。`docs/IDL.md` の `## WebCodecs` にある ImageDecoder の IDL は残した
+- `docs/PYTHON_INTERFACE.md` の FLAC と ImageDecoder の記載を削除し、「## 未実装の機能」にクラスと辞書型を追加した。理由は、shiguredo 配下に macOS の Image I/O を扱う Rust クレートがないこと
+- `CHANGES.md` の `## develop` に、FLAC の削除と ImageDecoder の削除を `[CHANGE]` で記載した
+- `tests/test_flac.py` と `tests/test_image_decoder.py` を削除した。C++ はビルドせず、pytest も実行していない
+
+### 依存の更新
+
+- 0018 の `Deps-Open` から 0017 を外し、`Deps-Closed` に加えた
