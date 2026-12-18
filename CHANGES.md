@@ -59,6 +59,11 @@
 - [ADD] prek の pre-commit に cargo fmt / cargo clippy を、pre-push に cargo test を追加する
   - pre-push のフックを入れるため、prek install --prepare-hooks を実行し直す必要がある
   - @voluntas
+- [ADD] H.264 と H.265 の Annex B と avcC / hvcC のパーサを webcodecs_core に追加する
+  - SPS / PPS / VPS から寸法とフレームレートを取り、Annex B と長さ前置形式を相互に変換する
+  - fuzz ターゲットの fmt / check / clippy を GitHub Actions で確かめる。fuzz の実行はしない
+  - Python のパッケージからはまだ使わない
+  - @voluntas
 
 ## 2026.2.0
 

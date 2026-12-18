@@ -44,3 +44,22 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
       - run: cargo test --locked
+
+  # fuzz クレートは workspace の exclude に入っているため、上の cargo では検査されない。
+  # コードはプラットフォームに依存しないので、1 つの runner で確かめれば足りる。
+  # ubuntu-slim には rustup が入っていない。fuzz の実行 (nightly) はここでは行わない。
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup show
+      - working-directory: crates/webcodecs-core/fuzz
+        run: cargo fmt --all -- --check
+      - working-directory: crates/webcodecs-core/fuzz
+        run: cargo check --all-targets --locked
+      - working-directory: crates/webcodecs-core/fuzz
+        run: cargo clippy --all-targets --locked -- -D warnings
