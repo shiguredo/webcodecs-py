@@ -6,7 +6,8 @@
 - Model: Opus 5.5
 - Branch: feature/add-rust-nvcodec
 - Polished: {YYYY-MM-DD}
-- Deps-Open: 0011, 0013
+- Deps-Open: 0011
+- Deps-Closed: 0013
 
 ## 目的
 

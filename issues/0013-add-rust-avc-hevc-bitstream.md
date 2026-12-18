@@ -2,7 +2,7 @@
 
 - Priority: Medium
 - Created: 2026-12-16
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-18
 - Model: Opus 5.5
 - Branch: feature/add-rust-avc-hevc-bitstream
 - Polished: 2026-12-17
@@ -178,3 +178,38 @@ shiguredo_mp4 には依存しない。PPS / VPS の解析などを mp4-rs に追
 - 各 fuzz ターゲットを `cargo +nightly fuzz run <target> -- -max_total_time=30` で実行し、パニックしない
 - `.github/workflows/rust.yml` で fuzz クレートの fmt / check / clippy が通る
 - 本 issue のコミットで pre-commit と pre-push の prek のフックが通る
+
+## 解決方法
+
+### 実装
+
+- `crates/webcodecs-core/src/bitstream.rs`: ビット読み出し、`ue(v)` / `se(v)`、emulation prevention byte の除去を private に追加した
+- `crates/webcodecs-core/src/nal.rs`: Annex B の分割と、長さ前置形式との相互変換、長さの幅 1 / 2 / 4 バイトの `LengthSize` を追加した
+- `crates/webcodecs-core/src/avc.rs` / `hevc.rs`: NAL ヘッダー、SPS / PPS (H.265 は VPS も)、Annex B、avcC / hvcC の解析と生成を追加した。Python に公開している 9 関数に対応する
+- ルートの `Cargo.toml` で `crates/webcodecs-core/fuzz` を workspace の exclude にし、fuzz 側に空の `[workspace]` を置いて親から切り離した
+- `.github/workflows/rust.yml` に ubuntu-24.04 の fuzz ジョブを追加し、fmt / check / clippy だけを行う。fuzz の実行は CI に入れない
+- `rust-toolchain.toml` の rustfmt / clippy は既に入っていたので変更しない
+- C++ 実装と Python パッケージは変更しない。振る舞いの変化の変更履歴は 0018 に残す。この層の変更履歴は `### misc` の `[ADD]` だけにした
+
+### 設計判断
+
+- H.265 の sub-layer は、profile の 88 ビットと level の 8 ビットをフラグごとに読み飛ばす
+- 予測した短期参照の個数は、POC 差が 0 のエントリを除いた NumDeltaPocs にする。SPS では `delta_idx_minus1` を読まない
+- `profile_idc` 183 の chroma 不在時の推定は、仕様では 0 だが追加構文の対象外なので 1 のままにした
+- VUI は timing info まで読み、途中で切れていたらエラーにする。H.264 のフレームレートは time_scale を 2 倍の num_units で割り、num_units が 0 のときは None にする。H.265 は vui_time_scale を vui_num_units で割り、0 はエラーにする
+- avcC / hvcC の `length_size` は lengthSizeMinusOne + 1 を検査せず返す。reserved の 2 は 3 になる。変換用の `LengthSize` は 3 を拒否する
+- Annex B は、開始コードの前と NAL の後ろの 0x00 を含めない。4 バイト未満と開始コードが無い入力は 0 個で、エラーにしない
+- 途中で切れた description はそこで返し、切れた NAL の中身を次の配列として読み直さない。長さ 0 の SPS / PPS は飛ばして次を読む
+- hvcC のプロファイル、制約、ビット深度、時間レイヤー数は先頭の SPS から書く。bit_depth_minus8 が 8 の SPS は解析できるが、hvcC の 3 ビット欄には入らないので生成でエラーにする
+
+### テスト
+
+- 単体テスト: `tests/test_nal.rs`、`tests/test_avc.rs`、`tests/test_hevc.rs`。固定ベクタ、途中切れ、長さ 0、sub-layer の profile と level の片方だけ、条件付きの VUI、scaling list、予測参照を確かめる
+- PBT: `pbt/tests/prop_nal.rs`、`prop_avc.rs`、`prop_hevc.rs`。256 ケースで、組み立てたパラメーターセットの解析結果と avcC / hvcC のヘッダーが元の値と一致することを確かめる
+- fuzz: 公開している 9 関数と長さの相互変換の 11 ターゲットを、`cargo +nightly fuzz run <target> -- -max_total_time=30` で実行し、パニックしないことを確かめた
+- ローカルの `cargo test` と `cargo clippy --all-targets -- -D warnings` は通した。全 runner の `cargo test` と fuzz ジョブは、この PR の CI で確かめる
+
+### 依存の更新
+
+- 0014 / 0015 / 0016 の `Deps-Open` から 0013 を外し、`Deps-Closed` に移した
+- 0018 の `Deps-Open` から 0013 を外し、`Deps-Closed` に加えた
