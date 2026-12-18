@@ -14,7 +14,6 @@
 #include <thread>
 #include <vector>
 
-#include <FLAC/stream_decoder.h>
 #include <opus.h>
 #include "webcodecs_types.h"
 
@@ -80,7 +79,6 @@ class AudioDecoder {
 
  private:
   OpusDecoder* opus_decoder_;
-  FLAC__StreamDecoder* flac_decoder_;
 
 #if defined(__APPLE__)
   AudioConverterRef aac_converter_ = nullptr;
@@ -119,35 +117,11 @@ class AudioDecoder {
   void init_opus_decoder();
   void decode_frame_opus(const EncodedAudioChunk& chunk);
 
-  void init_flac_decoder();
-  void decode_frame_flac(const EncodedAudioChunk& chunk);
-
 #if defined(__APPLE__)
   void init_aac_decoder();
   void decode_frame_aac(const EncodedAudioChunk& chunk);
   void cleanup_aac_decoder();
 #endif
-  // FLAC コールバック用の静的メソッド
-  static FLAC__StreamDecoderReadStatus flac_read_callback(
-      const FLAC__StreamDecoder* decoder,
-      FLAC__byte buffer[],
-      size_t* bytes,
-      void* client_data);
-  static FLAC__StreamDecoderWriteStatus flac_write_callback(
-      const FLAC__StreamDecoder* decoder,
-      const FLAC__Frame* frame,
-      const FLAC__int32* const buffer[],
-      void* client_data);
-  static void flac_error_callback(const FLAC__StreamDecoder* decoder,
-                                  FLAC__StreamDecoderErrorStatus status,
-                                  void* client_data);
-
-  // FLAC デコード用バッファ
-  std::vector<uint8_t> flac_input_buffer_;
-  size_t flac_input_position_;
-  int64_t flac_current_timestamp_;
-  bool flac_stream_started_;  // ストリーミング開始フラグ
-  std::vector<std::unique_ptr<AudioData>> flac_decoded_frames_;
 
   void handle_decoded_frame(std::unique_ptr<AudioData> data);
 

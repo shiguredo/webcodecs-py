@@ -198,14 +198,6 @@ struct OpusEncoderConfig {
   OpusEncoderConfig() = default;
 };
 
-// WebCodecs API の FlacEncoderConfig 構造体
-struct FlacEncoderConfig {
-  uint32_t block_size = 0;      // 0 でエンコーダーが自動推定
-  uint32_t compress_level = 5;  // 0-8 (0: 最速、8: 最高圧縮)
-
-  FlacEncoderConfig() = default;
-};
-
 // WebCodecs API の AudioEncoderConfig 構造体
 struct AudioEncoderConfig {
   // 必須フィールド
@@ -219,7 +211,6 @@ struct AudioEncoderConfig {
 
   // コーデック固有のオプション
   std::optional<OpusEncoderConfig> opus;
-  std::optional<FlacEncoderConfig> flac;
 
   AudioEncoderConfig() : sample_rate(0), number_of_channels(0) {}
 };

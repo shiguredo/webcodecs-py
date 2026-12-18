@@ -73,10 +73,6 @@ file(READ ${CMAKE_CURRENT_SOURCE_DIR}/deps.json DEPS_JSON)
 string(JSON OPUS_GIT_TAG GET ${DEPS_JSON} libopus tag)
 string(JSON OPUS_GIT_REPOSITORY GET ${DEPS_JSON} libopus url)
 
-# FLAC の設定を解析
-string(JSON FLAC_GIT_TAG GET ${DEPS_JSON} libflac tag)
-string(JSON FLAC_GIT_REPOSITORY GET ${DEPS_JSON} libflac url)
-
 # AOM の設定を解析
 string(JSON AOM_GIT_TAG GET ${DEPS_JSON} libaom tag)
 string(JSON AOM_GIT_REPOSITORY GET ${DEPS_JSON} libaom url)
@@ -155,55 +151,6 @@ else()
         BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --parallel ${PARALLEL_JOBS}
         INSTALL_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --target install
         BUILD_BYPRODUCTS ${OPUS_LIB}
-    )
-endif()
-
-# ========== libflac ==========
-message(STATUS "Setting up libflac...")
-set(FLAC_SOURCE_DIR "${DEPS_DIR}/flac/${FLAC_GIT_TAG}/source")
-set(FLAC_BUILD_DIR "${DEPS_DIR}/flac/${FLAC_GIT_TAG}/build")
-set(FLAC_INSTALL_DIR "${DEPS_DIR}/flac/${FLAC_GIT_TAG}/install")
-
-# Windows では .lib、それ以外では .a
-if(WIN32)
-    set(FLAC_LIB ${FLAC_INSTALL_DIR}/lib/FLAC.lib)
-else()
-    set(FLAC_LIB ${FLAC_INSTALL_DIR}/lib/libFLAC.a)
-endif()
-
-# ビルド済みかチェック
-if(EXISTS ${FLAC_LIB})
-    message(STATUS "libflac already built: ${FLAC_LIB}")
-    # ダミーターゲットを作成
-    add_custom_target(flac_build)
-else()
-    message(STATUS "Building libflac...")
-    ExternalProject_Add(
-        flac_build
-        GIT_REPOSITORY ${FLAC_GIT_REPOSITORY}
-        GIT_TAG ${FLAC_GIT_TAG}
-        GIT_SHALLOW TRUE
-        SOURCE_DIR ${FLAC_SOURCE_DIR}
-        BINARY_DIR ${FLAC_BUILD_DIR}
-        STAMP_DIR ${FLAC_BUILD_DIR}/stamp
-        TMP_DIR ${FLAC_BUILD_DIR}/tmp
-        UPDATE_COMMAND ""
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-        CMAKE_ARGS
-            -DCMAKE_INSTALL_PREFIX=${FLAC_INSTALL_DIR}
-            -DCMAKE_BUILD_TYPE=Release
-            -DBUILD_SHARED_LIBS=OFF
-            -DCMAKE_POSITION_INDEPENDENT_CODE=ON
-            -DBUILD_CXXLIBS=OFF
-            -DBUILD_PROGRAMS=OFF
-            -DBUILD_EXAMPLES=OFF
-            -DBUILD_TESTING=OFF
-            -DBUILD_DOCS=OFF
-            -DINSTALL_MANPAGES=OFF
-            -DWITH_OGG=OFF
-        BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --parallel ${PARALLEL_JOBS}
-        INSTALL_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --target install
-        BUILD_BYPRODUCTS ${FLAC_LIB}
     )
 endif()
 
@@ -450,17 +397,14 @@ set(WEBCODECS_SOURCES
     src/bindings/video_decoder.cpp
     src/bindings/audio_decoder.cpp
     src/bindings/audio_decoder_opus.cpp
-    src/bindings/audio_decoder_flac.cpp
     src/bindings/audio_decoder_apple_audio_toolbox.cpp
     src/bindings/video_encoder.cpp
     src/bindings/audio_encoder.cpp
     src/bindings/audio_encoder_opus.cpp
-    src/bindings/audio_encoder_flac.cpp
     src/bindings/audio_encoder_apple_audio_toolbox.cpp
     src/bindings/encoded_video_chunk.cpp
     src/bindings/encoded_audio_chunk.cpp
     src/bindings/video_codec_capabilities.cpp
-    src/bindings/image_decoder.cpp
 )
 
 nanobind_add_module(webcodecs_ext
@@ -470,7 +414,7 @@ nanobind_add_module(webcodecs_ext
 )
 
 # ビルド順序を保証するため依存関係を追加
-add_dependencies(webcodecs_ext opus_build flac_build libaom_build libyuv_build dav1d_build)
+add_dependencies(webcodecs_ext opus_build libaom_build libyuv_build dav1d_build)
 if(APPLE OR UNIX)
     add_dependencies(webcodecs_ext libvpx_build)
 endif()
@@ -482,7 +426,6 @@ endif()
 target_include_directories(webcodecs_ext PRIVATE
     src/bindings
     ${OPUS_INSTALL_DIR}/include/opus
-    ${FLAC_INSTALL_DIR}/include
     ${AOM_INSTALL_DIR}/include
     ${DAV1D_INSTALL_DIR}/include
     ${YUV_INSTALL_DIR}/include
@@ -518,17 +461,13 @@ if(WIN32)
     # Windows では文字列として扱って絶対パスを確保
     target_link_libraries(webcodecs_ext PRIVATE
         "${OPUS_LIB}"
-        "${FLAC_LIB}"
         "${AOM_LIB}"
         "${DAV1D_LIB}"
         "${YUV_LIB}"
     )
-    # FLAC を静的リンクする場合に必要
-    target_compile_definitions(webcodecs_ext PRIVATE FLAC__NO_DLL)
 else()
     target_link_libraries(webcodecs_ext PRIVATE
         ${OPUS_LIB}
-        ${FLAC_LIB}
         ${AOM_LIB}
         ${DAV1D_LIB}
         ${YUV_LIB}
@@ -550,8 +489,6 @@ if(APPLE)
         "-framework VideoToolbox"
         "-framework CoreMedia"
         "-framework AudioToolbox"
-        "-framework CoreGraphics"
-        "-framework ImageIO"
     )
 endif()
 

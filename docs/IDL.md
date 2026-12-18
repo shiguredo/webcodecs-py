@@ -608,23 +608,6 @@ enum OpusApplication {
 };
 ```
 
-## FLAC WebCodecs Registration
-
-<https://w3c.github.io/webcodecs/flac_codec_registration.html>
-
-```idl
-partial dictionary AudioEncoderConfig {
-  FlacEncoderConfig flac;
-};
-
-
-dictionary FlacEncoderConfig {
-  [EnforceRange] unsigned long blockSize = 0;
-  [EnforceRange] unsigned long compressLevel = 5;
-};
-
-```
-
 ## AV1 WebCodecs Registration
 
 <https://w3c.github.io/webcodecs/av1_codec_registration.html>

@@ -26,8 +26,6 @@ AudioEncoder::AudioEncoder(nb::object output, nb::object error)
       state_(CodecState::UNCONFIGURED),
       frame_count_(0) {
   opus_encoder_ = nullptr;
-  flac_encoder_ = nullptr;
-  flac_current_timestamp_ = 0;
 #if defined(__APPLE__)
   aac_converter_ = nullptr;
   aac_current_timestamp_ = 0;
@@ -97,18 +95,6 @@ void AudioEncoder::configure(nb::dict config_dict) {
     config.opus = opus_config;
   }
 
-  // FLAC 固有のオプション
-  if (config_dict.contains("flac")) {
-    nb::dict flac_dict = nb::cast<nb::dict>(config_dict["flac"]);
-    FlacEncoderConfig flac_config;
-    if (flac_dict.contains("block_size"))
-      flac_config.block_size = nb::cast<uint32_t>(flac_dict["block_size"]);
-    if (flac_dict.contains("compress_level"))
-      flac_config.compress_level =
-          nb::cast<uint32_t>(flac_dict["compress_level"]);
-    config.flac = flac_config;
-  }
-
   // AudioEncoderConfig を保存
   config_ = config;
 
@@ -119,8 +105,6 @@ void AudioEncoder::configure(nb::dict config_dict) {
 
   if (config_.codec == "opus") {
     init_opus_encoder();
-  } else if (config_.codec == "flac") {
-    init_flac_encoder();
 #if defined(__APPLE__)
   } else if (is_aac_codec(config_.codec)) {
     init_aac_encoder();
@@ -210,14 +194,6 @@ void AudioEncoder::flush() {
     });
   }
 
-  // FLAC エンコーダーは finish() で残りのデータをフラッシュする必要がある
-  if (config_.codec == "flac" && flac_encoder_) {
-    finalize_flac_encoder();
-    // エンコーダーを再初期化して再利用可能にする
-    FLAC__stream_encoder_delete(flac_encoder_);
-    flac_encoder_ = nullptr;
-    init_flac_encoder();
-  }
 #if defined(__APPLE__)
   // AAC エンコーダーは残りのデータをフラッシュする必要がある
   if (is_aac_codec(config_.codec) && aac_converter_) {
@@ -278,12 +254,6 @@ void AudioEncoder::close() {
     opus_encoder_ = nullptr;
   }
 
-  if (flac_encoder_) {
-    finalize_flac_encoder();
-    FLAC__stream_encoder_delete(flac_encoder_);
-    flac_encoder_ = nullptr;
-  }
-
 #if defined(__APPLE__)
   if (aac_converter_) {
     finalize_aac_encoder();
@@ -305,15 +275,6 @@ AudioEncoderSupport AudioEncoder::is_config_supported(
         config.sample_rate == 48000) {
       // チャンネル数の確認 (Opus は 1-2 チャンネルをサポート)
       if (config.number_of_channels >= 1 && config.number_of_channels <= 2) {
-        supported = true;
-      }
-    }
-  } else if (config.codec == "flac") {
-    // FLAC は広範囲のサンプルレートをサポート (1Hz - 655350Hz)
-    // 一般的なサンプルレートのみをサポート
-    if (config.sample_rate >= 8000 && config.sample_rate <= 192000) {
-      // チャンネル数の確認 (FLAC は 1-8 チャンネルをサポート)
-      if (config.number_of_channels >= 1 && config.number_of_channels <= 8) {
         supported = true;
       }
     }
@@ -395,8 +356,6 @@ void AudioEncoder::process_encode_task(const EncodeTask& task) {
 
   if (config_.codec == "opus") {
     encode_frame_opus(*task.data);
-  } else if (config_.codec == "flac") {
-    encode_frame_flac(*task.data);
 #if defined(__APPLE__)
   } else if (is_aac_codec(config_.codec)) {
     encode_frame_aac(*task.data);

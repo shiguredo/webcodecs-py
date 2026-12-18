@@ -13,7 +13,6 @@
 #include <thread>
 #include <vector>
 
-#include <FLAC/stream_encoder.h>
 #include <opus.h>
 #include "webcodecs_types.h"
 
@@ -77,7 +76,6 @@ class AudioEncoder {
 
  private:
   OpusEncoder* opus_encoder_;
-  FLAC__StreamEncoder* flac_encoder_;
 
 #if defined(__APPLE__)
   AudioConverterRef aac_converter_ = nullptr;
@@ -119,10 +117,6 @@ class AudioEncoder {
   void init_opus_encoder();
   void encode_frame_opus(const AudioData& data);
 
-  void init_flac_encoder();
-  void encode_frame_flac(const AudioData& data);
-  void finalize_flac_encoder();
-
 #if defined(__APPLE__)
   void init_aac_encoder();
   void encode_frame_aac(const AudioData& data);
@@ -130,18 +124,6 @@ class AudioEncoder {
   void finalize_aac_encoder();
   void cleanup_aac_encoder();
 #endif
-  // FLAC コールバック用の静的メソッド
-  static FLAC__StreamEncoderWriteStatus flac_write_callback(
-      const FLAC__StreamEncoder* encoder,
-      const FLAC__byte buffer[],
-      size_t bytes,
-      uint32_t samples,
-      uint32_t current_frame,
-      void* client_data);
-
-  // FLAC エンコード用バッファ
-  std::vector<uint8_t> flac_output_buffer_;
-  int64_t flac_current_timestamp_;
 
   void handle_encoded_frame(const uint8_t* data,
                             size_t size,
