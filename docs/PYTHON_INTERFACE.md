@@ -152,7 +152,6 @@ Init 系:
 - `AudioDataInit` - AudioData コンストラクタ用
 - `EncodedAudioChunkInit` - EncodedAudioChunk コンストラクタ用
 - `EncodedVideoChunkInit` - EncodedVideoChunk コンストラクタ用
-- `ImageDecoderInit` - ImageDecoder コンストラクタ用
 - `VideoFrameBufferInit` - VideoFrame コンストラクタ用
 
 Config 系:
@@ -165,14 +164,12 @@ Config 系:
 コーデック固有設定系:
 
 - `OpusEncoderConfig` - AudioEncoderConfig.opus 用
-- `FlacEncoderConfig` - AudioEncoderConfig.flac 用
 - `AvcEncoderConfig` - VideoEncoderConfig.avc 用
 - `HevcEncoderConfig` - VideoEncoderConfig.hevc 用
 
 Options 系:
 
 - `AudioDataCopyToOptions` - AudioData.copy_to() のオプション
-- `ImageDecodeOptions` - ImageDecoder.decode() のオプション
 - `VideoEncoderEncodeOptions` - VideoEncoder.encode() のオプション
 - `VideoEncoderEncodeOptionsForAv1` - AV1 固有のエンコードオプション
 - `VideoEncoderEncodeOptionsForAvc` - AVC 固有のエンコードオプション
@@ -193,10 +190,6 @@ Metadata 系 (出力コールバックで提供):
 - `EncodedVideoChunkMetadata` - VideoEncoder の output callback の第 2 引数
 - `EncodedVideoChunkMetadataDecoderConfig` - EncodedVideoChunkMetadata の decoder_config
 - `SvcOutputMetadata` - EncodedVideoChunkMetadata の svc (scalabilityMode 指定時のみ)
-
-Result 系 (メソッドの戻り値):
-
-- `ImageDecodeResult` - ImageDecoder.decode() の戻り値
 
 ### 6. Promise の代替
 
@@ -1660,122 +1653,6 @@ except ValueError as e:
     print(f"Error: {e}")
 ```
 
-## Image インターフェース
-
-### 辞書型インターフェース (Image)
-
-#### ImageDecoderInit
-
-| プロパティ | Python | WebCodecs API | テスト | 備考 |
-|-----------|---------|-------------|--------|------|
-| `type` | o | o | o | MIME タイプ、**必須** |
-| `data` | o | o | o | bytes 型、**必須** |
-| `color_space_conversion` | o | o | - | "default" または "none" |
-| `desired_width` | o | o | - | リサイズ幅 |
-| `desired_height` | o | o | - | リサイズ高さ |
-| `prefer_animation` | o | o | - | アニメーション優先 |
-| `transfer` | x | o | - | **未実装** |
-
-#### ImageDecodeOptions
-
-| プロパティ | Python | WebCodecs API | テスト | 備考 |
-|-----------|---------|-------------|--------|------|
-| `frame_index` | o | o | o | デフォルト 0 |
-| `complete_frames_only` | o | o | - | デフォルト true |
-
-#### ImageDecodeResult
-
-| プロパティ | Python | WebCodecs API | テスト | 備考 |
-|-----------|---------|-------------|--------|------|
-| `image` | o | o | o | VideoFrame |
-| `complete` | o | o | o | デコード完了フラグ |
-
-### ImageDecoder
-
-| メソッド/プロパティ | Python | WebCodecs API | テスト | 備考 |
-|-----------------|---------|-------------|--------|------|
-| `constructor(init)` | o | o | o | ImageDecoderInit を使用 |
-| `type` | o | o | o | MIME タイプ |
-| `complete` | o | o | o | データ読み込み完了 |
-| `completed` | - | o | - | Promise（Python では `is_complete` プロパティ） |
-| `tracks` | o | o | o | ImageTrackList |
-| `decode(options)` | o | o | o | 同期的に実行、ImageDecodeResult を返す |
-| `reset()` | o | o | o | |
-| `close()` | o | o | o | |
-| `is_type_supported()` | o | o | o | 静的メソッド |
-| **`is_closed`** | o | x | o | **独自拡張**: プロパティ |
-| **`is_complete`** | o | x | o | **独自拡張**: `complete` の別名 |
-
-**サポートフォーマット (macOS のみ)**:
-
-| フォーマット | MIME タイプ | 対応状況 |
-|------------|------------|---------|
-| JPEG | image/jpeg | o |
-| PNG | image/png | o |
-| GIF | image/gif | o（アニメーション対応） |
-| WebP | image/webp | o |
-| BMP | image/bmp | o |
-| TIFF | image/tiff | o |
-| HEIC/HEIF | image/heic, image/heif | o |
-
-**注**: ImageDecoder は macOS の Image I/O フレームワークを使用しています。他のプラットフォームでは利用できません。
-
-### ImageTrackList
-
-| メソッド/プロパティ | Python | WebCodecs API | テスト | 備考 |
-|-----------------|---------|-------------|--------|------|
-| `[index]` | o | o | o | `__getitem__` |
-| `ready` | - | o | - | Promise（Python では `is_ready` プロパティ） |
-| `length` | o | o | o | |
-| `selected_index` | o | o | o | |
-| `selected_track` | o | o | o | |
-| **`is_ready`** | o | x | o | **独自拡張**: `ready` の同期版 |
-
-### ImageTrack
-
-| メソッド/プロパティ | Python | WebCodecs API | テスト | 備考 |
-|-----------------|---------|-------------|--------|------|
-| `animated` | o | o | o | |
-| `frame_count` | o | o | o | |
-| `repetition_count` | o | o | o | |
-| `selected` | o | o | o | 読み書き可能 |
-
-### ImageDecoder の使用例
-
-```python
-from webcodecs import ImageDecoder, ImageDecoderInit
-
-# JPEG ファイルを読み込み
-with open("image.jpg", "rb") as f:
-    jpeg_data = f.read()
-
-# ImageDecoder を作成
-decoder = ImageDecoder({
-    "type": "image/jpeg",
-    "data": jpeg_data,
-})
-
-# 画像情報を確認
-print(f"Type: {decoder.type}")
-print(f"Complete: {decoder.complete}")
-print(f"Tracks: {decoder.tracks.length}")
-
-track = decoder.tracks[0]
-print(f"Animated: {track.animated}")
-print(f"Frame count: {track.frame_count}")
-
-# デコード
-result = decoder.decode()
-frame = result["image"]
-
-print(f"Size: {frame.coded_width}x{frame.coded_height}")
-print(f"Format: {frame.format}")  # RGBA
-
-# クリーンアップ
-frame.close()
-decoder.close()
-```
-
 ## 未実装の機能
 
 ### 実装しない機能
@@ -1784,12 +1661,23 @@ decoder.close()
 
 - **CanvasImageSource**: VideoFrame の CanvasImageSource コンストラクタはブラウザ固有機能のため実装対象外
 
+### 未実装のクラス
+
+shiguredo 配下に macOS の Image I/O を扱う Rust クレートがないため、次のクラスは未実装である。
+
+- `ImageDecoder`
+- `ImageTrackList`
+- `ImageTrack`
+
 ### 未実装の辞書型
 
 | 辞書型 | 備考 |
 |--------|------|
 | `VideoColorSpaceInit` | `VideoColorSpace` クラスで代替 |
 | `EncodedAudioChunkMetadata` | メタデータサポート未実装 |
+| `ImageDecoderInit` | shiguredo 配下に macOS の Image I/O を扱う Rust クレートがない |
+| `ImageDecodeOptions` | shiguredo 配下に macOS の Image I/O を扱う Rust クレートがない |
+| `ImageDecodeResult` | shiguredo 配下に macOS の Image I/O を扱う Rust クレートがない |
 
 **注**: `EncodedVideoChunkMetadata` は VideoEncoder の output callback で dict として提供される (キーフレーム時のみ `decoder_config` を含む)。`scalability_mode` が指定されている場合、全フレームで `svc` フィールド (`temporal_layer_id` を含む) が提供される。
 
@@ -1850,7 +1738,6 @@ decoder.close()
 | コーデック | エンコード | デコード | ライブラリ/API | プラットフォーム |
 |----------|-----------|----------|---------------|----------------|
 | Opus | o | o | libopus | All |
-| FLAC | o | o | libFLAC | All |
 | AAC | o | o | AudioToolbox | macOS |
 
 ## パフォーマンス最適化

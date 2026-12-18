@@ -27,9 +27,6 @@ AudioDecoder::AudioDecoder(nb::object output, nb::object error)
       state_(CodecState::UNCONFIGURED),
       frame_count_(0) {
   opus_decoder_ = nullptr;
-  flac_decoder_ = nullptr;
-  flac_input_position_ = 0;
-  flac_current_timestamp_ = 0;
 #if defined(__APPLE__)
   aac_converter_ = nullptr;
 #endif
@@ -81,8 +78,6 @@ void AudioDecoder::configure(nb::dict config_dict) {
 
   if (config_.codec == "opus") {
     init_opus_decoder();
-  } else if (config_.codec == "flac") {
-    init_flac_decoder();
 #if defined(__APPLE__)
   } else if (is_aac_codec(config_.codec)) {
     init_aac_decoder();
@@ -201,12 +196,6 @@ void AudioDecoder::close() {
     opus_decoder_ = nullptr;
   }
 
-  if (flac_decoder_) {
-    FLAC__stream_decoder_finish(flac_decoder_);
-    FLAC__stream_decoder_delete(flac_decoder_);
-    flac_decoder_ = nullptr;
-  }
-
 #if defined(__APPLE__)
   if (aac_converter_) {
     cleanup_aac_decoder();
@@ -227,15 +216,6 @@ AudioDecoderSupport AudioDecoder::is_config_supported(
         config.sample_rate == 48000) {
       // チャンネル数の確認 (Opus は 1-2 チャンネルをサポート)
       if (config.number_of_channels >= 1 && config.number_of_channels <= 2) {
-        supported = true;
-      }
-    }
-  } else if (config.codec == "flac") {
-    // FLAC は広範囲のサンプルレートをサポート (1Hz - 655350Hz)
-    // 一般的なサンプルレートのみをサポート
-    if (config.sample_rate >= 8000 && config.sample_rate <= 192000) {
-      // チャンネル数の確認 (FLAC は 1-8 チャンネルをサポート)
-      if (config.number_of_channels >= 1 && config.number_of_channels <= 8) {
         supported = true;
       }
     }
@@ -317,8 +297,6 @@ void AudioDecoder::process_decode_task(const DecodeTask& task) {
 
   if (config_.codec == "opus") {
     decode_frame_opus(*task.chunk);
-  } else if (config_.codec == "flac") {
-    decode_frame_flac(*task.chunk);
 #if defined(__APPLE__)
   } else if (is_aac_codec(config_.codec)) {
     decode_frame_aac(*task.chunk);

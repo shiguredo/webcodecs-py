@@ -11,6 +11,12 @@
 
 ## develop
 
+- [CHANGE] FLAC を削除する
+  - codec の `"flac"` 、 `FlacEncoderConfig` 、 `AudioEncoderConfig` の `flac` を削除する
+  - @voluntas
+- [CHANGE] ImageDecoder を削除する
+  - `ImageDecoder` / `ImageTrack` / `ImageTrackList` / `ImageDecoderInit` / `ImageDecodeOptions` / `ImageDecodeResult` を削除する
+  - @voluntas
 - [CHANGE] .pre-commit-config.yaml を prek.toml に移行する
   - @voluntas
 - [UPDATE] libvpx を v1.16.0 にアップデートする

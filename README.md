@@ -23,9 +23,7 @@ webcodecs-py は [WebCodecs API](https://www.w3.org/TR/webcodecs/) API を Pytho
 ## 特徴
 
 - WebCodecs API の Python バインディング
-- Opus、FLAC、AAC、VP8、VP9、AV1、H.264、H.265 コーデックをサポート
-- macOS arm64 にて ImageDecoder による画像デコードをサポート
-  - JPEG、PNG、GIF、WebP、BMP、TIFF、HEIC/HEIF に対応
+- Opus 、 AAC 、 VP8 、 VP9 、 AV1 、 H.264 、 H.265 コーデックをサポート
 - macOS arm64 にて Apple Audio Toolbox と Video Toolbox を利用したハードウェアアクセラレーション対応
   - AAC エンコード/デコードに対応
   - H.264 / H.265 のハードウェアエンコード/デコードに対応
@@ -186,8 +184,6 @@ encoder.close()
 
 - Opus
   - <https://github.com/xiph/opus>
-- FLAC
-  - <https://github.com/xiph/flac>
 - AAC
   - <https://developer.apple.com/documentation/audiotoolbox>
 - VP8
