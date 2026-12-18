@@ -2,7 +2,7 @@
 
 - Priority: Medium
 - Created: 2026-12-17
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-18
 - Model: Opus 5.5
 - Branch: feature/change-ty-check-hook
 - Polished: {YYYY-MM-DD}
@@ -44,3 +44,10 @@ PyO3 + maturin に切り替える (0018) まで C++ の実装をビルドしな�
 - `prek.toml` に `ty-check` のフックがなく、外している理由のコメントがある
 - `CHANGES.md` の `### misc` に「prek の pre-commit から ty check を外す」が `[CHANGE]` として記載されている
 - 0018 に「### 0023 から引き継ぐ作業」の 3 つと「## 完了条件」の 2 つが書かれ、`Deps-Open:` に 0023 がある
+
+## 解決方法
+
+- `prek.toml` から `ty-check` フックを削除し、外している理由をコメントで残した。`pyproject.toml` の ty と `[tool.ty]` は残した
+- `CHANGES.md` の `### misc` に「prek の pre-commit から ty check を外す」を `[CHANGE]` で記載した
+- 0018 の「### 0013 から引き継ぐ作業」の後に「### 0023 から引き継ぐ作業」を追加し、型スタブの用意、フックを戻すこと、`CHANGES.md` の扱いの 3 つを書いた。完了条件に、その作業が済んでいることと、新しい clone でも決めた手順で ty のフックが通ることを追加した
+- 0018 の `Deps-Open:` に 0023 を加えた。引き継ぐ作業は 0018 側に残るため、`Deps-Closed` には移していない

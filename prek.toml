@@ -41,15 +41,10 @@ hooks = [
     files = '\.py$',
     priority = 10,
   },
-  {
-    id = "ty-check",
-    name = "ty check",
-    language = "system",
-    entry = "uv run ty check",
-    pass_filenames = false,
-    always_run = true,
-    priority = 20,
-  },
+  # ty check は外している。C++ をビルドしない間は型スタブが無く、
+  # スタブのない環境では unresolved-import で失敗する。
+  # 古いスタブが残っていても、削除や変更の確認にはならない。
+  # ty の依存と [tool.ty] は、手動実行と、PyO3 へ切り替えたときに戻すために残す。
   # cargo のフックは .rs のほかに、Cargo.toml / Cargo.lock / rust-toolchain.toml だけの変更でも動かす。
   # 依存やツールチェーンの更新でビルドや lint が壊れたことにコミットや push の時点で気付くため。
   # types と files は AND で絞り込まれ、rust-toolchain.toml を拾う種別もないため、types は使わず files だけで指定する

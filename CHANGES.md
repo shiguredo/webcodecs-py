@@ -45,6 +45,9 @@
 
 ### misc
 
+- [CHANGE] prek の pre-commit から ty check を外す
+  - C++ をビルドしない間は型スタブがなく、ty check が判定にならない
+  - @voluntas
 - [CHANGE] バージョン取得を [[tool.dynamic-metadata]] に移行する
   - scikit-build-core 1.0 で deprecated になる tool.scikit-build.metadata からの移行
   - @voluntas
