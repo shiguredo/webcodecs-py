@@ -2,6 +2,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/webcodecs-core", "crates/webcodecs-core/pbt"]
+# fuzz は cargo-fuzz のクレートで、cargo test の対象に含めない
+exclude = ["crates/webcodecs-core/fuzz"]
 
 # 各クレートが継承する共通の設定
 # rust-version は rust-toolchain.toml の channel と同時に更新する

@@ -1,0 +1,96 @@
+# 親の workspace から外す。exclude だけだと、このディレクトリがメンバーの中にあるため
+# cargo が親 workspace の一部だとみなしてビルドできない
+[workspace]
+
+[package]
+name = "webcodecs_core_fuzz"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_parse_avc_annexb"
+path = "fuzz_targets/fuzz_parse_avc_annexb.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_parse_avc_description"
+path = "fuzz_targets/fuzz_parse_avc_description.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_parse_avc_sps"
+path = "fuzz_targets/fuzz_parse_avc_sps.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_parse_avc_pps"
+path = "fuzz_targets/fuzz_parse_avc_pps.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_parse_hevc_annexb"
+path = "fuzz_targets/fuzz_parse_hevc_annexb.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_parse_hevc_description"
+path = "fuzz_targets/fuzz_parse_hevc_description.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_parse_hevc_vps"
+path = "fuzz_targets/fuzz_parse_hevc_vps.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_parse_hevc_sps"
+path = "fuzz_targets/fuzz_parse_hevc_sps.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_parse_hevc_pps"
+path = "fuzz_targets/fuzz_parse_hevc_pps.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_annexb_to_length_prefixed"
+path = "fuzz_targets/fuzz_annexb_to_length_prefixed.rs"
+test = false
+
+[[bin]]
+bench = false
+doc = false
+name = "fuzz_length_prefixed_to_annexb"
+path = "fuzz_targets/fuzz_length_prefixed_to_annexb.rs"
+test = false
+
+[dependencies]
+# cargo-fuzz のターゲットランタイム
+libfuzzer-sys = "0.4"
+# ファズ対象のコアクレート
+webcodecs_core = { path = ".." }
